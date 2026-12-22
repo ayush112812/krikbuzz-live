@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The API supports fan registration and login. The mobile client checks server health. Match play and the hosted demo are pending. AI is disabled.
+Sign up as a fan, log in or continue as a guest. The mobile client also checks server health. Match play and the hosted demo are pending. AI is disabled.
 
 ## Run locally
 
@@ -18,7 +18,7 @@ npm.cmd run db:seed
 npm.cmd run dev
 ```
 
-The seed creates `demo` and its first game once. Rerunning it preserves existing state. Open [the client](http://127.0.0.1:5173) and select **Check again**. [Health](http://127.0.0.1:3000/api/health) checks the API. [Readiness](http://127.0.0.1:3000/api/ready) also checks PostgreSQL and Redis.
+The seed creates `demo` and its first game once. Rerunning it preserves existing state. Open [the client](http://127.0.0.1:5173) and choose **Sign up**. Logging out, reloading the page or reaching the 30-minute expiry clears the browser session. [Health](http://127.0.0.1:3000/api/health) checks the API. [Readiness](http://127.0.0.1:3000/api/ready) also checks PostgreSQL and Redis.
 
 Local defaults work without a configuration file or cloud keys. See [.env.example](.env.example) for optional settings. The example passwords are for local development only. Set `DB_PASSWORD` before the first database start if overriding it. PostgreSQL retains its roles on the named volume.
 
@@ -46,4 +46,4 @@ The check reads the demo score, receives two deliveries and disconnects for seve
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace setup, PostgreSQL schema and seed, authentication, role checks, status view, tests and CI. A local migration exposed a password override in the initial pool configuration. Codex separated the connection fields and verified the fix against PostgreSQL.
+Codex implemented the workspace setup, PostgreSQL schema and seed, authentication, role checks, mobile account and status views, tests and CI. A local migration exposed a password override in the initial pool configuration. Codex separated the connection fields and verified the fix against PostgreSQL.

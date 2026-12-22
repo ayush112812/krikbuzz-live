@@ -10,8 +10,7 @@ export default defineConfig({
   },
   webServer: [
     {
-      command: 'node --import tsx server/src/main.ts',
-      env: { PORT: '4311' },
+      command: 'node --import tsx tests/browser-server.ts',
       url: 'http://127.0.0.1:4311/api/health',
     },
     { command: 'npm run dev:client -- --port 4312', env: { PORT: '4311' }, url: baseURL },

@@ -15,7 +15,7 @@ $env:PLAYWRIGHT_CHANNEL = 'msedge'
 npm.cmd run test:e2e
 ```
 
-The browser check starts its own API and Vite on loopback ports 4311 and 4312. The example uses installed Edge. For bundled Chromium, leave `PLAYWRIGHT_CHANNEL` unset and run `npx playwright install chromium` first. CI uses Chromium on Ubuntu.
+The browser check starts its own API and Vite on loopback ports 4311 and 4312. Keep the test services running. The API verifies the test database before migrating. The example uses installed Edge. For bundled Chromium, leave `PLAYWRIGHT_CHANNEL` unset and run `npx playwright install chromium` first. CI uses Chromium on Ubuntu.
 
 Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. The integration suite uses its own PostgreSQL and Redis fixtures and never resets a database. To check development storage, follow the [startup instructions](README.md) and run these in a second terminal.
 
@@ -32,8 +32,10 @@ A Windows port reservation blocked the first test database binding. The replacem
 
 At 01:50 IST, a fresh export of the 40 indexed files passed `npm.cmd ci --offline` from a populated npm cache, migration, build and Compose validation. With no environment file, the compiled server and the development proxy both returned HTTP 200 for health and readiness against running local containers. The compiled server closed its listener after its SIGTERM handler ran.
 
-The storage suite verifies the isolated database identity, repeated migrations, concurrent seeds, persistence across connections, rollback, retained history across two games and constraint failures. On 23 December 2026, five storage tests passed locally. Running `db:seed` twice created the demo once and preserved it on the second call. Drizzle detected no further schema changes.
+The storage suite verifies the isolated database identity, repeated migrations, concurrent seeds, persistence across connections, rollback, retained history across two games and constraint failures. On 23 December 2026, five storage tests passed locally. Running `db:seed` twice created the demo once and preserved it on the second call. Drizzle detected no further schema changes. A separate empty PostgreSQL 17.9 instance went from zero to seven public tables after two migration runs. Exactly one concurrent seed created the demo and reopening the pool preserved it.
 
 The authentication suite uses loopback HTTP, random credentials and the isolated database. It races two signups, checks token and role failures on test-only routes, verifies immediate demotion, tests throttling and captures logs for redaction checks. All 12 integration tests passed locally with PostgreSQL and Redis.
+
+Four browser tests passed in Edge at 360 × 740. They cover keyboard signup, one request during repeated submission, failed and successful login, logout, expiry with the browser clock advanced, guest access, connection errors and the health proxy.
 
 Deployed performance and match replay remain unverified.

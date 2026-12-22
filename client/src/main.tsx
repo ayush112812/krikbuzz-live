@@ -1,20 +1,14 @@
+import { Account } from './Account.js'
+import { Ground } from './Ground.js'
 import { useEffect, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { healthResponse } from '@krikbuzz/shared'
 import './styles.css'
 
 const states = {
-  checking: { title: 'Checking server…', detail: 'Waiting for a response.', dot: 'bg-amber-500' },
-  online: {
-    title: 'Server online',
-    detail: 'The API responded to the health check.',
-    dot: 'bg-emerald-600',
-  },
-  failed: {
-    title: 'Server unavailable',
-    detail: 'Check your connection and try again.',
-    dot: 'bg-red-600',
-  },
+  checking: { title: 'Checking server…', dot: 'bg-amber-500' },
+  online: { title: 'Server online', dot: 'bg-lime-300' },
+  failed: { title: 'Server unavailable', dot: 'bg-orange-300' },
 }
 
 function App() {
@@ -42,35 +36,47 @@ function App() {
   }, [status])
 
   return (
-    <main className="mx-auto max-w-md px-5 pt-[12vh]">
-      <header className="mb-7 flex items-center gap-3">
-        <svg aria-hidden="true" width="40" height="40" viewBox="0 0 40 40" fill="none">
-          <circle cx="20" cy="20" r="19" fill="#075445" />
-          <g transform="rotate(35 20 20)" stroke="#d1fa9b">
-            <path d="M20 1v38" strokeWidth="2" />
-            <path d="M16 2v36M24 2v36" strokeDasharray="2 2" />
-          </g>
-        </svg>
-        <h1 className="text-2xl font-extrabold tracking-tight">Krikbuzz Live</h1>
-      </header>
-      <section className="rounded-3xl border border-emerald-950/10 bg-white p-6 shadow-sm">
-        <h2 className="text-xs font-bold tracking-widest text-emerald-800 uppercase">API status</h2>
-        <div role="status" aria-atomic="true" className="mt-5">
-          <p className="flex items-center gap-3 text-xl font-bold">
-            <span className={'size-3 shrink-0 rounded-full ' + state.dot} />
+    <main className="w-full max-w-[440px] overflow-hidden rounded-3xl bg-white shadow-[0_12px_50px_#143b3015] ring-1 ring-black/5">
+      <header className="relative isolate overflow-hidden bg-linear-to-r from-[#07392f] to-[#126052] px-6 py-6 text-white sm:px-9 sm:py-8">
+        <Ground />
+        <div className="relative flex items-center gap-2">
+          <svg aria-hidden="true" width="31" height="31" viewBox="0 0 40 40" fill="none">
+            <circle cx="20" cy="20" r="19" fill="#d7fa98" />
+            <g transform="rotate(35 20 20)" stroke="#075445">
+              <path d="M20 1v38" strokeWidth="2" />
+              <path d="M16 2v36M24 2v36" strokeDasharray="2 2" />
+            </g>
+          </svg>
+          <h1 className="text-xl font-extrabold tracking-tight">Krikbuzz Live</h1>
+        </div>
+        <div className="relative mt-3 flex w-fit items-center gap-1 rounded-full bg-[#05362d] pl-3 pr-1 text-xs font-semibold">
+          <p role="status" aria-atomic="true" className="flex items-center gap-2">
+            <span className={'size-2 rounded-full ' + state.dot} />
             {state.title}
           </p>
-          <p className="mt-2 text-sm leading-6 text-slate-600">{state.detail}</p>
+          <button
+            type="button"
+            className="grid size-11 place-items-center rounded-full hover:bg-white/10"
+            disabled={status === 'checking'}
+            onClick={() => setStatus('checking')}
+            aria-label={
+              status === 'failed' ? 'Retry' : status === 'online' ? 'Check again' : 'Checking…'
+            }
+          >
+            <svg
+              aria-hidden="true"
+              viewBox="0 0 24 24"
+              fill="none"
+              stroke="currentColor"
+              strokeWidth="2"
+              className="size-4"
+            >
+              <path d="M20 11a8 8 0 1 0-2 7 M20 4v7h-7" />
+            </svg>
+          </button>
         </div>
-        <button
-          type="button"
-          disabled={status === 'checking'}
-          onClick={() => setStatus('checking')}
-          className="mt-6 min-h-12 w-full rounded-xl bg-emerald-900 px-4 font-semibold text-white hover:bg-emerald-800 focus-visible:outline-3 focus-visible:outline-offset-4 focus-visible:outline-emerald-700 disabled:opacity-60"
-        >
-          {status === 'failed' ? 'Retry' : status === 'online' ? 'Check again' : 'Checking…'}
-        </button>
-      </section>
+      </header>
+      <Account />
     </main>
   )
 }

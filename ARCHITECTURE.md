@@ -2,7 +2,7 @@
 
 ```text
 React → Vite /api proxy → Fastify
-                            ├─ POST /api/auth/signup and /login → PostgreSQL
+                            ├─ POST /api/auth/signup and /api/auth/login → PostgreSQL
                             ├─ GET /api/health → process status
                             └─ GET /api/ready  → PostgreSQL + Redis
 ```
@@ -28,3 +28,5 @@ Each ball records physical runs independently of bat runs and extras. Game and o
 Shared Zod contracts trim and lowercase email and strip unrecognized input. Signup explicitly selects the fan role. Argon2id uses a random salt and memory-hard hashing (19 MiB, two passes, one lane). Hashing happens before the insert. A unique email constraint and `ON CONFLICT DO NOTHING` resolve races without overwriting accounts. Unknown logins still verify a dummy hash. Each API process limits auth traffic by source IP to 20 attempts per minute. A trusted proxy and shared limiter will be needed before scaling out.
 
 HS256 tokens contain a UUID subject, issuer, audience, issue time and 30-minute expiry. The Bearer guard validates these fields and the signature before reading the current role from PostgreSQL. Demotion takes effect on the next guarded request. The simulation route remains pending. Logs omit request bodies and authorization headers.
+
+The browser keeps the token only in React memory and reads its expiry for UI timing. Reloading requires login again. This avoids persistent browser storage, but injected scripts could still access a live session. Logout discards the local token. A copied token remains valid until expiry unless its key changes or the user is removed.

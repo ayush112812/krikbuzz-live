@@ -7,3 +7,32 @@ body {
   background: #f1f5f2;
   color: #102e27;
 }
+
+#root {
+  min-height: 100svh;
+  display: grid;
+  justify-items: center;
+  align-content: center;
+  padding: 1rem;
+}
+
+@layer components {
+  label {
+    @apply block text-sm font-semibold;
+  }
+  input {
+    @apply mt-1.5 block min-h-12 w-full rounded-xl border border-slate-300 px-3.5 text-base font-normal text-slate-900 placeholder:text-slate-500;
+  }
+  button {
+    @apply cursor-pointer disabled:cursor-wait disabled:opacity-65;
+  }
+  .primary {
+    @apply min-h-12 w-full rounded-xl bg-emerald-900 px-4 font-semibold text-white hover:bg-emerald-800;
+  }
+  :is(button, input):focus-visible {
+    @apply outline-3 outline-offset-2 outline-emerald-600;
+  }
+  header button:focus-visible {
+    @apply outline-lime-200;
+  }
+}

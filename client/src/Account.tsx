@@ -1,0 +1,217 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { decodeJwt } from 'jose'
+import { authResponse, loginRequest, signupRequest, type Session } from '@krikbuzz/shared'
+
+const errors: Record<number, string> = {
+  400: 'Check the details you entered.',
+  401: 'Incorrect email or password.',
+  409: 'This email is already registered. Log in instead.',
+  429: 'Too many attempts. Try again in a minute.',
+}
+
+export function Account() {
+  const [mode, setMode] = useState<'login' | 'signup' | 'guest'>('login')
+  const [session, setSession] = useState<(Session & { expires: number }) | null>(null)
+  const [notice, setNotice] = useState('')
+  const [visible, setVisible] = useState(false)
+  const [pending, setPending] = useState(false)
+  const submitting = useRef(false)
+  const title = useRef<HTMLHeadingElement>(null)
+  const signup = mode === 'signup'
+
+  function change(next: typeof mode, message = '') {
+    setMode(next)
+    setVisible(false)
+    setSession(null)
+    setNotice(message)
+    requestAnimationFrame(() => title.current?.focus())
+  }
+
+  useEffect(() => {
+    if (!session) return
+    // Only schedule the UI timeout here. The server verifies access independently.
+    const { expires } = session
+    const expire = () => change('login', 'Your session expired. Log in again.')
+    const onVisible = () => {
+      if (Date.now() >= expires) expire()
+    }
+    const timeout = setTimeout(expire, Math.max(0, expires - Date.now()))
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      clearTimeout(timeout)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [session])
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (submitting.current) return
+    const fields = Object.fromEntries(new FormData(event.currentTarget))
+    const result = (signup ? signupRequest : loginRequest).safeParse(fields)
+    if (!result.success) {
+      const field = String(result.error.issues[0]?.path[0])
+      setNotice(
+        field === 'email'
+          ? 'Enter a valid email address.'
+          : field === 'name'
+            ? 'Enter a display name of up to 80 characters.'
+            : signup
+              ? 'Use 8 to 256 characters for your password.'
+              : 'Enter your password.',
+      )
+      event.currentTarget.querySelector<HTMLInputElement>('input[name="' + field + '"]')?.focus()
+      return
+    }
+    submitting.current = true
+    setPending(true)
+    setNotice('')
+    try {
+      const response = await fetch('/api/auth/' + mode, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(result.data),
+        signal: AbortSignal.timeout(12000),
+        redirect: 'error',
+      })
+      if (!response.ok) {
+        setNotice(errors[response.status] ?? 'Account service unavailable. Try again shortly.')
+        return
+      }
+      const data = authResponse.parse(await response.json())
+      const { exp } = decodeJwt(data.token)
+      if (!exp || exp * 1000 <= Date.now()) {
+        setNotice('Your session expired. Log in again.')
+        return
+      }
+      setSession({ ...data, expires: exp * 1000 })
+      setVisible(false)
+      requestAnimationFrame(() => title.current?.focus())
+    } catch {
+      setNotice('Could not connect to the account service. Try again.')
+    } finally {
+      submitting.current = false
+      setPending(false)
+    }
+  }
+  return (
+    <section className="px-6 py-7 sm:px-9 sm:py-8" aria-labelledby="account-title">
+      <h2
+        className="text-[1.65rem] leading-tight font-bold tracking-tight [overflow-wrap:anywhere]"
+        ref={title}
+        tabIndex={-1}
+        id="account-title"
+      >
+        {session
+          ? 'Welcome, ' + session.user.name
+          : mode === 'guest'
+            ? 'Guest access'
+            : signup
+              ? 'Create your account'
+              : 'Log in'}
+      </h2>
+      {session ? (
+        <>
+          <p className="mt-2 text-sm text-slate-600 break-all">{session.user.email}</p>
+          <p className="mt-5 text-sm font-semibold">
+            {session.user.role === 'admin' ? 'Administrator' : 'Fan'} account
+          </p>
+          <button className="primary mt-6" onClick={() => change('login', 'You’re logged out.')}>
+            Log out
+          </button>
+        </>
+      ) : mode === 'guest' ? (
+        <>
+          <p className="my-5 text-slate-600">
+            You’re browsing as a guest. Live matches aren’t available yet.
+          </p>
+          <button className="primary" onClick={() => change('login')}>
+            Log in
+          </button>
+        </>
+      ) : (
+        <>
+          <form key={mode} noValidate onSubmit={submit} aria-busy={pending} className="mt-5">
+            <fieldset disabled={pending} className="space-y-4">
+              {signup && (
+                <label>
+                  Display name
+                  <input
+                    required
+                    name="name"
+                    autoComplete="nickname"
+                    maxLength={80}
+                    placeholder="Your name"
+                  />
+                </label>
+              )}
+              <label>
+                Email address
+                <input
+                  required
+                  type="email"
+                  autoComplete="email"
+                  name="email"
+                  maxLength={254}
+                  autoCapitalize="none"
+                  placeholder="you@example.com"
+                />
+              </label>
+              <div>
+                <label htmlFor="password">Password</label>
+                <div className="relative">
+                  <input
+                    id="password"
+                    name="password"
+                    required
+                    type={visible ? 'text' : 'password'}
+                    autoComplete={signup ? 'new-password' : 'current-password'}
+                    maxLength={256}
+                    placeholder={signup ? 'At least 8 characters' : 'Enter your password'}
+                    className="pr-17"
+                  />
+                  <button
+                    type="button"
+                    className="absolute inset-y-0 right-0 px-3 text-sm font-semibold text-emerald-800"
+                    aria-label={visible ? 'Hide password' : 'Show password'}
+                    onClick={() => setVisible(!visible)}
+                  >
+                    {visible ? 'Hide' : 'Show'}
+                  </button>
+                </div>
+              </div>
+              {notice && (
+                <p role="alert" className="text-sm font-medium text-red-800">
+                  {notice}
+                </p>
+              )}
+              <button type="submit" className="primary mt-2" aria-live="polite">
+                {pending ? 'Please wait…' : signup ? 'Create account' : 'Log in'}
+              </button>
+            </fieldset>
+          </form>
+          <p className="mt-4 text-center text-sm text-slate-600">
+            {signup ? 'Already have an account?' : 'New to Krikbuzz?'}{' '}
+            <button
+              type="button"
+              className="min-h-11 font-bold text-emerald-800 hover:underline"
+              disabled={pending}
+              onClick={() => change(signup ? 'login' : 'signup')}
+            >
+              {signup ? 'Log in' : 'Sign up'}
+            </button>
+          </p>
+          <div className="mt-2 border-t border-slate-200 pt-3">
+            <button
+              type="button"
+              className="min-h-11 w-full text-sm font-semibold text-slate-600 hover:text-emerald-900"
+              disabled={pending}
+              onClick={() => change('guest')}
+            >
+              Continue as guest <span aria-hidden="true">→</span>
+            </button>
+          </div>
+        </>
+      )}
+    </section>
+  )
+}

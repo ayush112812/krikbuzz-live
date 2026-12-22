@@ -18,7 +18,7 @@ test('a phone can retry a failed check with the keyboard and reach the real API'
   await page.goto('/')
   const status = page.getByRole('status')
   await expect(status).toContainText('Checking server')
-  await expect(page.getByRole('button')).toBeDisabled()
+  await expect(page.getByRole('button', { name: 'Checking…' })).toBeDisabled()
   release()
   await expect(status).toContainText('Server unavailable')
   await page.keyboard.press('Tab')
