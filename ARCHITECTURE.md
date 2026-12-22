@@ -12,4 +12,12 @@ Fastify owns the storage lifecycle. Health always returns HTTP 200 with `{"statu
 
 PostgreSQL is the durable store. Redis is replaceable. Compose binds development services to loopback on ports 15432 and 6379. The test profile uses separate containers, volumes and ports 15433 and 56379. Each database has its own non-superuser owner and password. The test verifies its identity before migrating.
 
-Drizzle runs versioned SQL explicitly. The baseline revokes public schema creation privileges from `PUBLIC`. Only migration metadata exists so far. Match storage and replay are pending.
+## Match storage
+
+Drizzle runs versioned SQL explicitly. Generate changes with `npm run db:generate` and review the SQL before migrating. A deferred foreign key in the migration lets the seed insert a match and its current game in one transaction. Only the transaction creating the match can seed the roster. Startup never replaces data.
+
+`matches` owns the stable public ID, current scorecard, scheduling state and integer `latest_seq`. Each `games` row is keyed by match and game number. The future delivery writer must lock the match and increment its counter in the same transaction as the ball insert. A failed write then rolls back the counter. The primary key on `balls(match_id, seq)` orders replay across games without a separate sequence generator. Public counters use PostgreSQL integers that serialize as JSON numbers.
+
+Each ball records physical runs independently of bat runs and extras. Game and over indexes support statistics pinned to a game and sequence. Partial indexes cover unpublished balls, pending commentary, processing leases, unsettled picks and scored picks. Delivery writing, replay and workers are pending.
+
+`users` enforces normalized unique emails and fan/admin roles. Predictions reference a user and game and allow one bucket per user, game, innings and over. Chat references the same owners. Each innings summary references a game and the final delivery in its match.

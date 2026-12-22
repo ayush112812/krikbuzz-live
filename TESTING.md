@@ -32,4 +32,6 @@ A Windows port reservation blocked the first test database binding. The replacem
 
 At 01:50 IST, a fresh export of the 40 indexed files passed `npm.cmd ci --offline` from a populated npm cache, migration, build and Compose validation. With no environment file, the compiled server and the development proxy both returned HTTP 200 for health and readiness against running local containers. The compiled server closed its listener after its SIGTERM handler ran.
 
-Hosted CI, deployed performance and match replay remain unverified.
+The storage suite verifies the isolated database identity, repeated migrations, concurrent seeds, persistence across connections, rollback, retained history across two games and constraint failures. On 23 December 2026, five storage tests passed locally. Running `db:seed` twice created the demo once and preserved it on the second call. Drizzle detected no further schema changes.
+
+Deployed performance and match replay remain unverified.

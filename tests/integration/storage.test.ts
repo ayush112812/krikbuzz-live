@@ -2,27 +2,17 @@ import { expect, it } from 'vitest'
 import { createApp } from '../../server/src/app.js'
 import { createStorage, migrateDatabase, openPool } from '../../server/src/storage.js'
 
-// Never inherit the development connection or accept a target from the test runner.
-const fixture = {
-  port: 0,
-  postgres: {
-    connectionString: 'postgresql://krikbuzz_test@127.0.0.1:15433/krikbuzz_test',
-    password: 'local-test',
-  },
-  redisUrl: 'redis://127.0.0.1:56379',
-}
+import { fixture, verifyDatabase } from '../fixture.js'
 
 it('verifies the test database and limited role before applying migrations twice', async () => {
   const pool = openPool(fixture)
   try {
-    const result = await pool.query(
-      'SELECT current_database() AS db, current_user AS role, rolsuper FROM pg_roles WHERE rolname = current_user',
-    )
-    expect(result.rows).toEqual([{ db: 'krikbuzz_test', role: 'krikbuzz_test', rolsuper: false }])
+    await verifyDatabase(pool)
     await migrateDatabase(pool)
     await migrateDatabase(pool)
     const rows = await pool.query('SELECT hash FROM drizzle.__drizzle_migrations')
-    expect(rows.rowCount).toBe(1)
+    expect(rows.rowCount).toBe(2)
+    expect(new Set(rows.rows.map((row) => row.hash)).size).toBe(2)
   } finally {
     await pool.end()
   }

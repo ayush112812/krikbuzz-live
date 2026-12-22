@@ -22,10 +22,12 @@
     "dev:client": "vite client",
     "start": "node --env-file-if-exists=.env server/dist/main.js",
     "db:migrate": "node --env-file-if-exists=.env --import tsx server/src/migrate.ts",
+    "db:generate": "drizzle-kit generate --dialect postgresql --schema ./server/src/schema.ts --out ./server/drizzle",
+    "db:seed": "node --env-file-if-exists=.env --import tsx server/src/seed.ts",
     "test": "npm run build:shared && vitest run tests/unit tests/contract",
     "test:unit": "npm run build:shared && vitest run tests/unit",
     "test:contract": "npm run build:shared && vitest run tests/contract",
-    "test:integration": "npm run build:shared && vitest run tests/integration",
+    "test:integration": "npm run build:shared && vitest run --no-file-parallelism tests/integration",
     "test:e2e": "npm run build:shared && playwright test"
   },
   "devDependencies": {
@@ -33,6 +35,7 @@
     "@playwright/test": "1.56.1",
     "@types/node": "24.10.1",
     "concurrently": "9.2.1",
+    "drizzle-orm": "0.45.2",
     "eslint": "9.39.1",
     "globals": "16.5.0",
     "prettier": "3.6.2",
