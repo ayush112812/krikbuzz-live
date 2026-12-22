@@ -1,0 +1,16 @@
+{
+  "name": "@krikbuzz/server",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@krikbuzz/shared": "0.0.0",
+    "drizzle-orm": "0.45.2",
+    "fastify": "5.8.5",
+    "pg": "8.16.3",
+    "redis": "5.9.0",
+    "zod": "4.1.12"
+  },
+  "devDependencies": {
+    "@types/pg": "8.15.6"
+  }
+}

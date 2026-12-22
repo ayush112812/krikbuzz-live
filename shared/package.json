@@ -1,0 +1,11 @@
+{
+  "name": "@krikbuzz/shared",
+  "private": true,
+  "type": "module",
+  "version": "0.0.0",
+  "exports": "./dist/index.js",
+  "types": "./dist/index.d.ts",
+  "dependencies": {
+    "zod": "4.1.12"
+  }
+}

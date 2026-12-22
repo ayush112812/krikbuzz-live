@@ -1,0 +1,35 @@
+# Local verification
+
+Use Node.js 24 and run `npm.cmd ci` from the repository root. These PowerShell commands exercise the foundation.
+
+```powershell
+npm.cmd run lint
+npm.cmd run format:check
+npm.cmd run typecheck
+npm.cmd test
+npm.cmd run build
+docker compose --profile test config --quiet
+docker compose --profile test up -d --wait postgres-test redis-test
+npm.cmd run test:integration
+$env:PLAYWRIGHT_CHANNEL = 'msedge'
+npm.cmd run test:e2e
+```
+
+The browser check starts its own API and Vite on loopback ports 4311 and 4312. The example uses installed Edge. For bundled Chromium, leave `PLAYWRIGHT_CHANNEL` unset and run `npx playwright install chromium` first. CI uses Chromium on Ubuntu.
+
+Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. The integration suite uses its own PostgreSQL and Redis fixtures and never resets a database. To check development storage, follow the [startup instructions](README.md) and run these in a second terminal.
+
+```powershell
+(Invoke-WebRequest http://127.0.0.1:3000/api/health).Content
+(Invoke-WebRequest http://127.0.0.1:5173/api/ready).Content
+```
+
+## Evidence
+
+23 December 2026 IST, Windows, Node 24.24.0, npm 11.6.2, Docker Engine 28.5.1, Compose 2.40.3. Local checks covered 11 configuration cases, 3 HTTP and lifecycle tests, 2 real storage tests and 2 mobile-width Edge tests. The API returned exactly `{"status":"ok"}`. The browser recovered from a simulated 503 through a real proxied retry and rejected malformed success data.
+
+A Windows port reservation blocked the first test database binding. The replacement ports passed Compose health checks. The first migration lost the password when the driver parsed a URL. Explicit pool fields fixed it. Pinning one Vite version resolved conflicting plugin types.
+
+At 01:50 IST, a fresh export of the 40 indexed files passed `npm.cmd ci --offline` from a populated npm cache, migration, build and Compose validation. With no environment file, the compiled server and the development proxy both returned HTTP 200 for health and readiness against running local containers. The compiled server closed its listener after its SIGTERM handler ran.
+
+Hosted CI, deployed performance and match replay remain unverified.

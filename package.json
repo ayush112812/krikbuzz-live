@@ -1,0 +1,44 @@
+{
+  "name": "krikbuzz-live",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": "24.x"
+  },
+  "workspaces": [
+    "shared",
+    "server",
+    "client"
+  ],
+  "scripts": {
+    "build:shared": "tsc -p shared",
+    "build": "npm run build:shared && tsc -p server && vite build client",
+    "typecheck": "npm run build:shared && tsc -p server --noEmit && tsc -p client && tsc -p tsconfig.tests.json",
+    "lint": "eslint . --max-warnings 0",
+    "format:check": "prettier --check client/src client/vite.config.ts client/index.html server/src shared/src tests *.json *.ts *.mjs */package.json */tsconfig.json compose.yaml .github/workflows README.md ARCHITECTURE.md TESTING.md",
+    "format": "prettier --write client/src client/vite.config.ts client/index.html server/src shared/src tests *.json *.ts *.mjs */package.json */tsconfig.json compose.yaml .github/workflows README.md ARCHITECTURE.md TESTING.md",
+    "dev": "npm run build:shared && concurrently -k \"npm run dev:server\" \"npm run dev:client\"",
+    "dev:server": "node --env-file-if-exists=.env --watch --import tsx server/src/main.ts",
+    "dev:client": "vite client",
+    "start": "node --env-file-if-exists=.env server/dist/main.js",
+    "db:migrate": "node --env-file-if-exists=.env --import tsx server/src/migrate.ts",
+    "test": "npm run build:shared && vitest run tests/unit tests/contract",
+    "test:unit": "npm run build:shared && vitest run tests/unit",
+    "test:contract": "npm run build:shared && vitest run tests/contract",
+    "test:integration": "npm run build:shared && vitest run tests/integration",
+    "test:e2e": "npm run build:shared && playwright test"
+  },
+  "devDependencies": {
+    "@eslint/js": "9.39.1",
+    "@playwright/test": "1.56.1",
+    "@types/node": "24.10.1",
+    "concurrently": "9.2.1",
+    "eslint": "9.39.1",
+    "globals": "16.5.0",
+    "prettier": "3.6.2",
+    "tsx": "4.20.6",
+    "typescript": "5.9.3",
+    "typescript-eslint": "8.46.3",
+    "vitest": "4.0.18"
+  }
+}

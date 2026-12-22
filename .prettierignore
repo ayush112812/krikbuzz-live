@@ -1,0 +1,8 @@
+package-lock.json
+**/dist/
+coverage/
+test-results/
+playwright-report/
+.cache/
+.tmp/
+scripts/check-live.mjs

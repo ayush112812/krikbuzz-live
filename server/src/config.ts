@@ -1,0 +1,36 @@
+import { z } from 'zod'
+
+const localDatabase = 'postgresql://krikbuzz@127.0.0.1:15432/krikbuzz'
+const localRedis = 'redis://127.0.0.1:6379'
+const settings = z.object({
+  PORT: z
+    .string()
+    .regex(/^[1-9]\d{0,4}$/)
+    .transform(Number)
+    .pipe(z.number().max(65535))
+    .default(3000),
+  DATABASE_URL: z.literal(localDatabase).default(localDatabase),
+  DB_PASSWORD: z.string().min(1).default('local-app'),
+  REDIS_URL: z.literal(localRedis).default(localRedis),
+  AI_ENABLED: z.literal('false').default('false'),
+})
+
+export interface Config {
+  port: number
+  postgres: { connectionString: string; password: string }
+  redisUrl: string
+}
+
+export function readConfig(env: NodeJS.ProcessEnv): Config {
+  const parsed = settings.safeParse(env)
+  if (!parsed.success) {
+    const fields = parsed.error.issues.map((issue) => issue.path[0])
+    throw new Error('Invalid configuration for ' + fields.join(', '))
+  }
+  const { PORT, DATABASE_URL, DB_PASSWORD, REDIS_URL } = parsed.data
+  return {
+    port: PORT,
+    postgres: { connectionString: DATABASE_URL, password: DB_PASSWORD },
+    redisUrl: REDIS_URL,
+  }
+}
