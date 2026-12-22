@@ -1,3 +1,4 @@
+import { randomBytes } from 'node:crypto'
 import { z } from 'zod'
 
 const localDatabase = 'postgresql://krikbuzz@127.0.0.1:15432/krikbuzz'
@@ -13,6 +14,7 @@ const settings = z.object({
   DB_PASSWORD: z.string().min(1).default('local-app'),
   REDIS_URL: z.literal(localRedis).default(localRedis),
   AI_ENABLED: z.literal('false').default('false'),
+  JWT_SECRET: z.union([z.literal(''), z.string().trim().min(32)]).optional(),
 })
 
 export interface Config {
@@ -21,14 +23,17 @@ export interface Config {
   redisUrl: string
 }
 
-export function readConfig(env: NodeJS.ProcessEnv): Config {
+export function readConfig(env: NodeJS.ProcessEnv): Config & { signingKey: Uint8Array } {
   const parsed = settings.safeParse(env)
   if (!parsed.success) {
     const fields = parsed.error.issues.map((issue) => issue.path[0])
     throw new Error('Invalid configuration for ' + fields.join(', '))
   }
-  const { PORT, DATABASE_URL, DB_PASSWORD, REDIS_URL } = parsed.data
+  const { PORT, DATABASE_URL, DB_PASSWORD, REDIS_URL, JWT_SECRET } = parsed.data
+  if (!JWT_SECRET && env.NODE_ENV === 'production')
+    throw new Error('Invalid configuration for JWT_SECRET')
   return {
+    signingKey: JWT_SECRET ? Buffer.from(JWT_SECRET) : randomBytes(32),
     port: PORT,
     postgres: { connectionString: DATABASE_URL, password: DB_PASSWORD },
     redisUrl: REDIS_URL,

@@ -34,4 +34,6 @@ At 01:50 IST, a fresh export of the 40 indexed files passed `npm.cmd ci --offlin
 
 The storage suite verifies the isolated database identity, repeated migrations, concurrent seeds, persistence across connections, rollback, retained history across two games and constraint failures. On 23 December 2026, five storage tests passed locally. Running `db:seed` twice created the demo once and preserved it on the second call. Drizzle detected no further schema changes.
 
+The authentication suite uses loopback HTTP, random credentials and the isolated database. It races two signups, checks token and role failures on test-only routes, verifies immediate demotion, tests throttling and captures logs for redaction checks. All 12 integration tests passed locally with PostgreSQL and Redis.
+
 Deployed performance and match replay remain unverified.

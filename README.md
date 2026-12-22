@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The mobile client checks the local API and supports retry. Match play, accounts and the hosted demo are pending. AI is disabled.
+The API supports fan registration and login. The mobile client checks server health. Match play and the hosted demo are pending. AI is disabled.
 
 ## Run locally
 
@@ -24,9 +24,17 @@ Local defaults work without a configuration file or cloud keys. See [.env.exampl
 
 Stop the client and API with Ctrl+C. Run `docker compose --profile test stop` to stop the containers and retain their data. See [testing](TESTING.md) and [architecture](ARCHITECTURE.md).
 
+## Accounts
+
+`POST /api/auth/signup` takes `email`, `name` and an 8–256 character `password`. `POST /api/auth/login` takes `email` and `password`. Both return a token and a public user profile. Public signup always creates a fan.
+
+For a controlled local account, set `ACCOUNT_EMAIL`, `ACCOUNT_NAME` and `ACCOUNT_PASSWORD` privately in the ignored root `.env`. Run `npm.cmd run account:create -- admin` or `npm.cmd run account:create -- fan`, then remove those three values. The command never updates an existing account. There is no public admin signup or simulation route.
+
+By default, restarting the local API invalidates tokens. To keep sessions valid across restarts, supply a private, randomly generated `JWT_SECRET` of at least 32 characters. Production mode requires it.
+
 ## Check a running match service
 
-This check needs a compatible match service you control. The current health API alone cannot run it.
+This check needs a compatible match service you control. Match endpoints are pending.
 
 ```sh
 node scripts/check-live.mjs http://127.0.0.1:3000
@@ -38,4 +46,4 @@ The check reads the demo score, receives two deliveries and disconnects for seve
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace setup, PostgreSQL schema and seed, API, status view, checks and CI. A local migration exposed a password override in the initial pool configuration. Codex separated the connection fields and verified the fix against PostgreSQL.
+Codex implemented the workspace setup, PostgreSQL schema and seed, authentication, role checks, status view, tests and CI. A local migration exposed a password override in the initial pool configuration. Codex separated the connection fields and verified the fix against PostgreSQL.

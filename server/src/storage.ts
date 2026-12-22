@@ -51,6 +51,7 @@ export function createStorage(config: Config) {
     }
   }
   return {
+    db: drizzle(pool),
     check() {
       probing ??= probe().finally(() => {
         probing = undefined

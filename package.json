@@ -24,6 +24,7 @@
     "db:migrate": "node --env-file-if-exists=.env --import tsx server/src/migrate.ts",
     "db:generate": "drizzle-kit generate --dialect postgresql --schema ./server/src/schema.ts --out ./server/drizzle",
     "db:seed": "node --env-file-if-exists=.env --import tsx server/src/seed.ts",
+    "account:create": "npm run build:shared && node --env-file-if-exists=.env --import tsx server/src/account.ts",
     "test": "npm run build:shared && vitest run tests/unit tests/contract",
     "test:unit": "npm run build:shared && vitest run tests/unit",
     "test:contract": "npm run build:shared && vitest run tests/contract",

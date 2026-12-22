@@ -20,6 +20,14 @@ it.each([
   ['DB_PASSWORD', ''],
   ['REDIS_URL', 'redis://remote.invalid:6379'],
   ['AI_ENABLED', 'true'],
+  ['JWT_SECRET', 'short'],
 ])('rejects invalid %s without echoing its value', (key, value) => {
   expect(() => readConfig({ [key]: value })).toThrow(new Error('Invalid configuration for ' + key))
+})
+
+it('uses distinct ephemeral local keys and requires a configured production key', () => {
+  expect(Buffer.from(readConfig({}).signingKey).equals(readConfig({}).signingKey)).toBe(false)
+  expect(() => readConfig({ NODE_ENV: 'production' })).toThrow(
+    'Invalid configuration for JWT_SECRET',
+  )
 })
