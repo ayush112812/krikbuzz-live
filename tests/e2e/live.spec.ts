@@ -139,6 +139,7 @@ for (const [seed, last, result, finalScore] of [
       await expect(score).toContainText('0/0')
       await expect(score).not.toContainText('Target')
       await expect(page.getByText('Waiting for the first delivery of game 2.')).toBeVisible()
+      await expect(status(page)).toHaveText('Live')
       await play()
       await sequence(page, last + 1, 1)
       await expect(previous).toContainText(finalScore)
@@ -264,4 +265,218 @@ test('a stale snapshot stays marked delayed until play resumes', async ({ page, 
   await play()
   await expect(status(page)).toHaveText('Live')
   await sequence(page, 3)
+})
+
+async function verifyScore(page: Page) {
+  await expect(status(page)).toHaveText('Live')
+  const response = await page.request.get('/api/matches')
+  const [match] = (await response.json()).matches
+  const score = page.getByRole('region', { name: 'Score' })
+  await expect(score.locator('.score')).toHaveText(match.runs + '/' + match.wickets)
+  await expect(score).toContainText(match.overs + ' ov')
+  await expect(page.getByRole('table', { name: 'Batting' })).toContainText(match.striker)
+  await expect(page.getByRole('table', { name: 'Bowling' })).toContainText(match.bowler)
+  await sequence(page, match.latestSeq, match.recentBalls.length)
+}
+
+for (const [start, legacy, modern] of [
+  [251, 1, 1],
+  [5, 1, 0],
+  [110, 32, 0],
+  [247, 4, 1],
+] as const) {
+  test('verifies the entire legacy replay after ' + start, async ({ page, play }) => {
+    test.setTimeout(90000)
+    const sockets = watchSockets(page)
+    await play(start)
+    let snapshots = 0
+    await page.route('**/api/matches', async (route) => {
+      const response = await route.fetch()
+      if (++snapshots === 1) {
+        await play(legacy, 'legacy')
+        await play(modern)
+      }
+      await route.fulfill({ response })
+    })
+    await page.goto('/')
+    await verifyScore(page)
+    if (start === 247)
+      await expect(page.getByRole('region', { name: 'Previous result' })).toContainText('151/7')
+    if (start === 110)
+      await expect(page.getByRole('region', { name: 'Score' })).toContainText('Target 159')
+    const ledger = await (await page.request.get('/api/matches/demo/balls?since=' + start)).json()
+    expect(ledger.balls).toHaveLength(legacy + modern)
+    expect(ledger.balls.filter((b: { after?: unknown }) => !b.after)).toHaveLength(legacy)
+    expect(sockets.events).toEqual(Array.from({ length: legacy + modern }, (_, i) => start + i + 1))
+    await play()
+    await verifyScore(page)
+    expect(sockets.cursors).toEqual([start])
+    expect(sockets.peak()).toBe(1)
+    expect(snapshots).toBe(2)
+  })
+}
+
+test('keeps the last coherent score while a new live ball overtakes a legacy refresh', async ({
+  page,
+  play,
+}) => {
+  const sockets = watchSockets(page)
+  await play()
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  const score = page.getByRole('region', { name: 'Score' })
+  const before = await score.innerText()
+  let release!: () => void
+  const waiting = new Promise<void>((resolve) => (release = resolve))
+  await page.route(
+    '**/api/matches',
+    async (route) => {
+      const response = await route.fetch()
+      await play()
+      await waiting
+      await route.fulfill({ response })
+    },
+    { times: 1 },
+  )
+  await play(1, 'legacy')
+  try {
+    await expect.poll(() => sockets.events).toEqual([2, 3])
+    await expect(status(page)).toHaveText('Recovering')
+    expect(await score.innerText()).toBe(before)
+  } finally {
+    release()
+  }
+  await verifyScore(page)
+  await play()
+  await verifyScore(page)
+  expect(sockets.cursors).toEqual([1])
+})
+
+test('a recovery snapshot cannot jump a missing socket delivery', async ({ page, play }) => {
+  const sockets = watchSockets(page)
+  let release!: () => void
+  const blocked = new Promise<void>((resolve) => (release = resolve))
+  await page.routeWebSocket(/\/ws\?/, (socket) => {
+    const server = socket.connectToServer()
+    server.onMessage(async (frame) => {
+      if (JSON.parse(frame.toString()).seq === 3) await blocked
+      socket.send(frame)
+    })
+  })
+  await play()
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  await page.route(
+    '**/api/matches',
+    async (route) => {
+      await play()
+      await route.continue()
+    },
+    { times: 1 },
+  )
+  const refreshed = page.waitForResponse('**/api/matches')
+  await play(1, 'legacy')
+  try {
+    expect((await (await refreshed).json()).matches[0].latestSeq).toBe(3)
+    await expect(status(page)).toHaveText('Recovering')
+    await sequence(page, 1)
+  } finally {
+    release()
+  }
+  await verifyScore(page)
+  expect(sockets.cursors).toEqual([1])
+})
+
+test('replays from the applied cursor after a failed legacy snapshot', async ({ page, play }) => {
+  const sockets = watchSockets(page)
+  await play()
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  await page.route('**/api/matches', (route) => route.fulfill({ status: 503 }), { times: 1 })
+  await play(1, 'legacy')
+  await expect.poll(() => sockets.cursors).toEqual([1, 1])
+  await verifyScore(page)
+  await play()
+  await verifyScore(page)
+  expect(sockets.events).toEqual([2, 2, 3])
+  expect(sockets.peak()).toBe(1)
+})
+
+test('ignores a stale legacy response after disconnect and a newer subscription', async ({
+  page,
+  context,
+  play,
+}) => {
+  const sockets = watchSockets(page)
+  await play()
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  // Hold a completed HTTP response after the network request is no longer abortable.
+  await page.evaluate(() => {
+    const fetch = window.fetch.bind(window)
+    window.fetch = async (...args) => {
+      const response = await fetch(...args)
+      if (args[0] === '/api/matches') {
+        window.fetch = fetch
+        const data = await response.json()
+        response.json = async () => {
+          document.body.dataset.held = 'yes'
+          await new Promise<void>((resolve) =>
+            window.addEventListener('release', () => resolve(), { once: true }),
+          )
+          return data
+        }
+      }
+      return response
+    }
+  })
+  await play(1, 'legacy')
+  await expect(page.locator('body')).toHaveAttribute('data-held', 'yes')
+  await context.setOffline(true)
+  await expect(status(page)).toHaveText('Offline')
+  await expect.poll(sockets.active).toBe(0)
+  await play(2)
+  await context.setOffline(false)
+  await verifyScore(page)
+  await page.evaluate(() => window.dispatchEvent(new Event('release')))
+  await sequence(page, 4)
+  await play()
+  await verifyScore(page)
+  expect(sockets.cursors).toEqual([1, 1])
+  expect(sockets.peak()).toBe(1)
+})
+
+test('waits for the first ball, detects an empty stall across reconnects and resumes', async ({
+  page,
+  play,
+}) => {
+  const sockets = watchSockets(page)
+  await page.clock.install()
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Waiting')
+  await expect(page.getByText('Waiting for the first delivery', { exact: false })).toBeVisible()
+  await page.clock.fastForward(11000)
+  await expect(status(page)).toHaveText('Delayed')
+  await page.clock.fastForward(600)
+  await expect.poll(() => sockets.cursors.length).toBeGreaterThan(1)
+  await expect(status(page)).toHaveText('Delayed')
+  await play(2)
+  await sequence(page, 2)
+  await expect(status(page)).toHaveText('Live')
+})
+
+test('the first ball starts live play and a later stall keeps its score', async ({
+  page,
+  play,
+}) => {
+  await page.clock.install()
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Waiting')
+  await play()
+  await expect(status(page)).toHaveText('Live')
+  await page.clock.fastForward(11000)
+  await expect(status(page)).toHaveText('Delayed')
+  await sequence(page, 1)
+  await play()
+  await verifyScore(page)
 })

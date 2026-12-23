@@ -208,7 +208,8 @@ export function Scoreboard() {
           {phase}
         </p>
       </div>
-      {!live && phase !== 'Connecting' && (
+      {phase === 'Recovering' && <p className="mb-3 text-sm">Checking missed deliveries…</p>}
+      {!live && phase !== 'Connecting' && phase !== 'Waiting' && phase !== 'Recovering' && (
         <div className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-amber-100 px-4 text-sm text-amber-950">
           <p>Last known score. Retrying automatically.</p>
           <button className="min-h-11 shrink-0 font-bold underline" onClick={retry}>

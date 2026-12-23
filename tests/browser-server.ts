@@ -1,4 +1,6 @@
 import { expect, test as base } from '@playwright/test'
+import { sql } from 'drizzle-orm'
+import { matchTransaction } from '../server/src/transaction.js'
 import { createApp } from '../server/src/app.js'
 import { createStorage } from '../server/src/storage.js'
 import { advanceMatch, intervalMs } from '../server/src/writer.js'
@@ -6,7 +8,10 @@ import { fixture } from './fixture.js'
 import { isolatedMatch } from './match-fixture.js'
 
 // The browser runs through the real Vite proxy. Only the test process controls delivery timing.
-export const test = base.extend<{ seed: number; play: (count?: number) => Promise<void> }>({
+export const test = base.extend<{
+  seed: number
+  play: (count?: number, format?: 'legacy') => Promise<void>
+}>({
   seed: [1, { option: true }],
   play: [
     async ({ baseURL, seed }, use) => {
@@ -16,10 +21,21 @@ export const test = base.extend<{ seed: number; play: (count?: number) => Promis
       try {
         await app.listen({ host: '127.0.0.1', port: fixture.port })
         let clock = Date.now()
-        await use(async (count = 1) => {
+        await use(async (count = 1, format) => {
           for (let i = 0; i < count; i++) {
             clock += intervalMs
-            const result = await advanceMatch(match.db, 'demo', 'auto', new Date(clock))
+            // Create the older wire format before the fixture commits and notifies viewers.
+            const result =
+              format === 'legacy'
+                ? await matchTransaction(match.db, async (tx) => {
+                    const step = await advanceMatch(tx, 'demo', 'auto', new Date(clock))
+                    if (step.kind === 'committed')
+                      await tx.execute(
+                        sql`update balls set score_after=score_after-'after' where match_id='demo' and seq=${step.seq}`,
+                      )
+                    return step
+                  })
+                : await advanceMatch(match.db, 'demo', 'auto', new Date(clock))
             expect(result.kind).toBe('committed')
           }
         })

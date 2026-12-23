@@ -15,11 +15,29 @@ export function Account() {
   const [notice, setNotice] = useState('')
   const [visible, setVisible] = useState(false)
   const [pending, setPending] = useState(false)
-  const submitting = useRef(false)
+  const submitting = useRef<AbortController | null>(null)
+  const passwordInput = useRef<HTMLInputElement>(null)
   const title = useRef<HTMLHeadingElement>(null)
   const signup = mode === 'signup'
   const view = session ? 'account' : mode
   const previousView = useRef(view)
+
+  useEffect(() => {
+    const dialog = title.current?.closest('dialog')
+    function dismiss() {
+      submitting.current?.abort()
+      submitting.current = null
+      if (passwordInput.current) passwordInput.current.value = ''
+      setVisible(false)
+      setPending(false)
+      setNotice('')
+    }
+    dialog?.addEventListener('close', dismiss)
+    return () => {
+      dialog?.removeEventListener('close', dismiss)
+      submitting.current?.abort()
+    }
+  }, [])
 
   useLayoutEffect(() => {
     // Focus before the next keystroke can move into the new form. Leave initial focus alone.
@@ -69,7 +87,10 @@ export function Account() {
       event.currentTarget.querySelector<HTMLInputElement>('input[name="' + field + '"]')?.focus()
       return
     }
-    submitting.current = true
+    const attempt = new AbortController()
+    submitting.current = attempt
+    const dialog = event.currentTarget.closest('dialog')
+    const current = () => submitting.current === attempt && dialog?.open
     setPending(true)
     setNotice('')
     try {
@@ -77,14 +98,16 @@ export function Account() {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(result.data),
-        signal: AbortSignal.timeout(12000),
+        signal: AbortSignal.any([attempt.signal, AbortSignal.timeout(12000)]),
         redirect: 'error',
       })
+      if (!current()) return
       if (!response.ok) {
         setNotice(errors[response.status] ?? 'Account service unavailable. Try again shortly.')
         return
       }
       const data = authResponse.parse(await response.json())
+      if (!current()) return
       const { exp } = decodeJwt(data.token)
       if (!exp || exp * 1000 <= Date.now()) {
         setNotice('Your session expired. Log in again.')
@@ -93,10 +116,12 @@ export function Account() {
       setSession({ ...data, expires: exp * 1000 })
       setVisible(false)
     } catch {
-      setNotice('Could not connect to the account service. Try again.')
+      if (current()) setNotice('Could not connect to the account service. Try again.')
     } finally {
-      submitting.current = false
-      setPending(false)
+      if (submitting.current === attempt) {
+        submitting.current = null
+        setPending(false)
+      }
     }
   }
   return (
@@ -166,6 +191,7 @@ export function Account() {
                 <label htmlFor="password">Password</label>
                 <div className="relative">
                   <input
+                    ref={passwordInput}
                     id="password"
                     name="password"
                     required

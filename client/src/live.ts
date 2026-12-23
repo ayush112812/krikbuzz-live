@@ -23,6 +23,8 @@ export type Match = {
 type Phase =
   | 'Loading'
   | 'Connecting'
+  | 'Waiting'
+  | 'Recovering'
   | 'Live'
   | 'Reconnecting'
   | 'Offline'
@@ -45,24 +47,32 @@ function snapshot(value: unknown): Match {
   }
 }
 
-function apply(match: Match, ball: PublicBall): Match {
+// Legacy deliveries can advance verified facts before the player figures
+// are known. Only commit a complete Match to the visible store.
+type Timeline = Omit<Match, 'score'> & { score: LiveScore | Pick<LiveScore, 'gameId' | 'innings'> }
+
+function hasFigures(score: Timeline['score']): score is LiveScore {
+  return 'batters' in score
+}
+
+function advance(match: Timeline, ball: PublicBall): Timeline {
   if (ball.matchId !== 'demo') throw new Error('Unexpected match')
   if (ball.seq <= match.seq) return match
   const { after } = ball
+  const gameId = ball.gameEnded ? ball.gameId + 1 : ball.gameId
+  const innings = ball.gameEnded ? 1 : ball.inningsEnded ? 2 : ball.innings
   if (
     ball.seq !== match.seq + 1 ||
     ball.gameId !== match.score.gameId ||
     ball.innings !== match.score.innings ||
-    !after ||
-    after.gameId !== (ball.gameEnded ? ball.gameId + 1 : ball.gameId) ||
-    after.innings !== (ball.gameEnded ? 1 : ball.inningsEnded ? 2 : ball.innings)
+    (after && (after.gameId !== gameId || after.innings !== innings))
   )
     throw new Error('Delivery needs replay')
 
   // The result belongs to the old game. The next score and its empty feed start together.
   return {
     ...match,
-    score: after,
+    score: after ?? { gameId, innings },
     seq: ball.seq,
     recent: ball.gameEnded ? [] : [...match.recent.slice(-23), ball],
     previous: ball.result ? { gameId: ball.gameId, result: ball.result } : match.previous,
@@ -96,6 +106,7 @@ function follow(store: ReturnType<typeof matchStore>) {
   const staleMs = 10_000
   let serverTimeOrigin = Date.now() - performance.now()
   let lastUpdate = -Infinity
+  let waitingSince: number | undefined
   let needSnapshot = !store.getState().match
 
   function cancel() {
@@ -120,11 +131,12 @@ function follow(store: ReturnType<typeof matchStore>) {
 
   // Three missed beats plus slack. A successful handshake alone cannot clear a stall.
   function stale() {
-    return performance.now() - lastUpdate >= staleMs
+    return performance.now() - (waitingSince ?? lastUpdate) >= staleMs
   }
 
   // A replay received just now may still describe a stalled simulator.
   function noteTime(at: string | null) {
+    waitingSince = undefined
     lastUpdate = at ? Math.min(performance.now(), Date.parse(at) - serverTimeOrigin) : -Infinity
   }
 
@@ -133,22 +145,27 @@ function follow(store: ReturnType<typeof matchStore>) {
     timer = window.setTimeout(retry, staleMs)
   }
 
+  async function readSnapshot(id: number) {
+    request = new AbortController()
+    const response = await fetch('/api/matches', {
+      signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),
+      cache: 'no-store',
+    })
+    if (!response.ok) throw new Error('Snapshot unavailable')
+    const match = snapshot(await response.json())
+    if (id !== generation) return
+    const now = Date.parse(response.headers.get('date') ?? '') || Date.now()
+    serverTimeOrigin = now - performance.now()
+    return match
+  }
+
   async function connect() {
     cancel()
     const id = generation
     try {
       if (needSnapshot) {
-        request = new AbortController()
-        const response = await fetch('/api/matches', {
-          signal: AbortSignal.any([request.signal, AbortSignal.timeout(8000)]),
-          cache: 'no-store',
-        })
-        if (!response.ok) throw new Error('Snapshot unavailable')
-        const match = snapshot(await response.json())
-        if (id !== generation) return
-        // Compare the server's timestamps, then track elapsed time on the device.
-        const now = Date.parse(response.headers.get('date') ?? '') || Date.now()
-        serverTimeOrigin = now - performance.now()
+        const match = await readSnapshot(id)
+        if (!match || id !== generation) return
         noteTime(match.lastBallAt)
         needSnapshot = false
         store.setState({ match, phase: 'Connecting' })
@@ -161,27 +178,72 @@ function follow(store: ReturnType<typeof matchStore>) {
       socket = new WebSocket(url)
       watch()
       let ready = false
+      let pending: Timeline | undefined
+      let boundary: Match | undefined
+      let refreshing = false
+
+      // Use a single snapshot after replay. If HTTP gets ahead, keep checking
+      // consecutive socket frames through that boundary before exposing it.
+      async function recover() {
+        if (!ready || !pending || refreshing) return
+        refreshing = true
+        try {
+          if (!boundary) {
+            const minimum = pending.seq
+            boundary = await readSnapshot(id)
+            if (!boundary || id !== generation) return
+            if (boundary.seq < minimum) throw new Error('Stale scorecard')
+          }
+          if (pending.seq < boundary.seq) return
+          const score = pending.seq === boundary.seq ? boundary.score : pending.score
+          if (!hasFigures(score)) {
+            // A further legacy frame arrived while the snapshot was in flight.
+            boundary = undefined
+            return
+          }
+          if (score.gameId !== pending.score.gameId || score.innings !== pending.score.innings)
+            throw new Error('Inconsistent scorecard')
+          const match = { ...pending, score }
+          pending = boundary = undefined
+          noteTime(match.lastBallAt)
+          failures = 0
+          store.setState({ match, phase: stale() ? 'Delayed' : 'Live', announcement: '' })
+        } catch {
+          if (id === generation) retry()
+        } finally {
+          refreshing = false
+          if (id === generation && pending && !boundary) void recover()
+        }
+      }
       socket.onmessage = (event) => {
         if (id !== generation) return
         try {
           const message = JSON.parse(event.data)
           const match = store.getState().match!
+          const timeline = pending ?? match
           if (message.type === 'ready') {
             const marker = socketReady.parse(message)
-            if (marker.matchId !== 'demo' || marker.through !== match.seq) return retry()
+            if (marker.matchId !== 'demo' || marker.through !== timeline.seq) return retry()
             ready = true
-            store.setState({ phase: stale() ? 'Delayed' : 'Live' })
+            if (pending) return void recover()
+            if (match.seq === 0) waitingSince ??= performance.now()
+            store.setState({ phase: stale() ? 'Delayed' : match.seq === 0 ? 'Waiting' : 'Live' })
           }
           if (message.type !== 'ball') return
           const ball = publicBall.parse(message)
-          const next = apply(match, ball)
-          if (match === next) return
+          const next = advance(timeline, ball)
+          if (timeline === next) return
           watch()
+          if (pending || !ball.after) {
+            if (!pending) store.setState({ phase: 'Recovering', announcement: '' })
+            pending = next
+            return void recover()
+          }
           noteTime(ball.createdAt)
           failures = 0
           // Replacement is atomic. A disconnect always resumes from the rendered model.
           store.setState({
-            match: next,
+            match: { ...next, score: ball.after },
             ...(ready && {
               phase: stale() ? 'Delayed' : 'Live',
               announcement: announce(ball, match.score.battingTeam),
