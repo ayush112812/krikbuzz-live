@@ -28,6 +28,7 @@
     "test": "npm run build:shared && vitest run tests/unit tests/contract",
     "test:unit": "npm run build:shared && vitest run tests/unit",
     "test:contract": "npm run build:shared && vitest run tests/contract",
+    "test:cricket": "node --import tsx tests/cricket/verify.ts",
     "test:integration": "npm run build:shared && vitest run --no-file-parallelism tests/integration",
     "test:e2e": "npm run build:shared && playwright test"
   },

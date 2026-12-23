@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-Sign up as a fan, log in or continue as a guest. The mobile client also checks server health. T20 scoring and prediction rules run in local tests. Live match play, prediction submission and the hosted demo are pending. AI is disabled.
+Sign up as a fan, log in or continue as a guest. The mobile client also checks server health. Run `npm.cmd run test:cricket` to verify 1,000 seeded T20 games locally. Live match play, prediction submission and the hosted demo are pending. AI is disabled.
 
 ## Run locally
 
@@ -46,4 +46,4 @@ The check reads the demo score, receives two deliveries and disconnects for seve
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace setup, PostgreSQL schema and seed, authentication, role checks, mobile account and status views, scoring engine, tests and CI. A local migration exposed a password override in the initial pool configuration. Codex separated the connection fields and verified the fix against PostgreSQL. For strike rotation, a no-ball single shows why using total runs fails. Codex tested completed runs separately against a hand-scored over.
+Codex implemented the workspace setup, PostgreSQL schema and seed, authentication, role checks, mobile account and status views, scoring engine, seeded generator, tests and CI. A local migration exposed a password override in the initial pool configuration. Codex separated the connection fields and verified the fix against PostgreSQL. For strike rotation, a no-ball single shows why using total runs fails. Codex checked completed runs against a hand-scored over and compared simulated games with replays resumed from saved state.

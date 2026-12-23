@@ -7,6 +7,7 @@ npm.cmd run lint
 npm.cmd run format:check
 npm.cmd run typecheck
 npm.cmd test
+npm.cmd run test:cricket
 npm.cmd run build
 docker compose --profile test config --quiet
 docker compose --profile test up -d --wait postgres-test redis-test
@@ -38,6 +39,10 @@ The authentication suite uses loopback HTTP, random credentials and the isolated
 
 Four browser tests passed in Edge at 360 × 740. They cover keyboard signup, one request during repeated submission, failed and successful login, logout, expiry with the browser clock advanced, guest access, connection errors and the health proxy.
 
-The 72 scoring and prediction cases passed locally on 23 December 2026. The eight-delivery example produced 11/0 in 1.0 overs at 11.00 runs per over. A. Rao scored 4 off 4 and faced next, P. Das scored 5 off 3 and extras added 2. The tests also cover free hits, run-outs at both ends, a maiden with byes, final-ball wickets, tied scores, winning penalties and all nine bucket pairs.
+The 72 scoring and prediction cases at `435cb0e` passed locally on 23 December 2026. The eight-delivery example produced 11/0 in 1.0 overs at 11.00 runs per over. A. Rao scored 4 off 4 and faced next, P. Das scored 5 off 3 and extras added 2. The tests also cover free hits, run-outs at both ends, a maiden with byes, final-ball wickets, tied scores, winning penalties and all nine bucket pairs.
+
+The unit suite includes four generator checks. The separate `test:cricket` batch runs seeds 1–1,000 and compares each delivery with a second run restored from JSON after attempt 13 and at the innings change. It reconciles both scorecards against delivery facts and checks legal balls, strike, active players, free hits, bowling limits, chase closure and results.
+
+On 23 December 2026 at 12:17 IST on the Windows setup above, 1,000 games and 240,136 deliveries passed with zero invariant failures in 5.196 seconds including replays. There were 432 wins by runs, 552 by wickets and 16 ties. The mean first innings was 169.93 runs. These figures describe this seed range. The tests set no thresholds for the distribution.
 
 Deployed performance and match replay remain unverified.
