@@ -20,7 +20,7 @@ npm.cmd run dev
 
 The seed creates `demo` and its first game once. Rerunning it preserves existing state. Open [the match](http://127.0.0.1:5173). **Pause feed** holds the list while the score keeps updating. **Show latest** returns to the newest ball. Open **Account** to sign up, log in or check **Server diagnostics**. Logging out, reloading the page or reaching the 30-minute expiry clears the browser session. [Health](http://127.0.0.1:3000/api/health) checks the API. [Readiness](http://127.0.0.1:3000/api/ready) also checks PostgreSQL and Redis.
 
-Local defaults work without a configuration file or cloud keys. See [.env.example](.env.example) for optional settings. The example passwords are for local development only. Set `DB_PASSWORD` before the first database start if overriding it. PostgreSQL retains its roles on the named volume.
+Local defaults work without a configuration file or cloud keys. See [.env.example](.env.example) for optional settings and reserved provider fields. The example passwords are for local development only. Set `DB_PASSWORD` before the first database start if overriding it. PostgreSQL retains its roles on the named volume.
 
 `npm.cmd run dev` starts the client, API and a separate simulator. The simulator targets one delivery every 2.5 seconds even with no browsers open. Use `npm.cmd run simulator` to run just the writer after migration and seeding. `npm.cmd run simulator:status` reports the latest committed sequence and delivery time, and exits nonzero if the demo is missing or stalled.
 

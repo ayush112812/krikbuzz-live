@@ -1,5 +1,6 @@
 import { CheckpointError } from './checkpoint.js'
 import { type advanceMatch, intervalMs } from './writer.js'
+import { CommitUnconfirmed } from './transaction.js'
 
 function waitForTick(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
@@ -15,9 +16,21 @@ function waitForTick(ms: number, signal: AbortSignal) {
 
 function failureReason(
   error: unknown,
-): 'invalid-checkpoint' | 'database-unavailable' | 'commit-failed' {
+):
+  | 'invalid-checkpoint'
+  | 'database-unavailable'
+  | 'commit-failed'
+  | 'commit-unconfirmed'
+  | 'database-timeout' {
   if (error instanceof CheckpointError) return 'invalid-checkpoint'
+  if (error instanceof CommitUnconfirmed) return 'commit-unconfirmed'
   const cause = error instanceof Error && error.cause ? error.cause : error
+  if (
+    cause instanceof Error &&
+    (cause.message === 'Query read timeout' ||
+      ('code' in cause && ['55P03', '57014'].includes(String(cause.code))))
+  )
+    return 'database-timeout'
   if (
     cause instanceof Error &&
     'code' in cause &&
@@ -58,7 +71,12 @@ export async function runSimulator(
           lastBallAt = result.at
           lastCommit = now
           if (result.delayMs > 3000 - intervalMs || (gapMs !== null && gapMs > 3000))
-            report('delayed', { delayMs: result.delayMs, gapMs })
+            report('delayed', {
+              delayMs: result.delayMs,
+              gapMs,
+              attemptMs: now - started,
+              lockReadMs: result.lockReadMs,
+            })
           else if (first || latestSeq % 12 === 0) report('progress', { delayMs: result.delayMs })
         }
         if (failures) report('recovered', { failures })
@@ -71,6 +89,7 @@ export async function runSimulator(
         if (failures === 1 || failures % 12 === 0)
           report('retry', {
             reason: result.kind,
+            attemptMs: performance.now() - started,
             ...('section' in result && { section: result.section }),
             failures,
             retryMs: wait,

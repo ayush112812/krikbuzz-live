@@ -35,6 +35,12 @@ Each ball records physical runs independently of bat runs and extras. Game and o
 
 ## Delivery transactions and recovery
 
+The application checks out one PostgreSQL client before Drizzle starts a transaction. Drizzle binds all queries to that client, including rollback. The application releases it once, discarding it on any failure, even a failed BEGIN or rollback. The original operation error takes precedence over a cleanup failure. Existing outer transactions use savepoints. Migrations have the same connection ownership without the match deadlines.
+
+Pool acquisition is bounded at 2 seconds and driver reads at 3 seconds. Match transactions set local PostgreSQL limits of 750 ms per lock wait, 2 seconds per statement and 5 seconds idle in a transaction. This gives the server time to cancel a blocked query before the driver deadline. A driver timeout alone cannot confirm cancellation. These settings do not change the listener session.
+
+After an unconfirmed COMMIT the simulator checks the persisted deadline under lock on a new connection. An administrator receives a service error on uncertainty. Check the match history before submitting again. A new manual request after the cooldown can produce another ball because there is no request idempotency key.
+
 `advanceMatch` locks one match with `FOR UPDATE` and reads its current game and PostgreSQL clock after acquiring the lock. It validates the checkpoint, generates one outcome and applies the reducer. The match update increments `latest_seq` with `RETURNING`. The ball, new checkpoint, game totals, schedule and any end-of-innings records commit together. A failure rolls the counter back too. The transaction makes no external calls. Every committed ball starts unpublished with commentary pending.
 
 The versioned checkpoint in `matches.scorecard` holds the active game and generator. The initial seed is chosen once on creation. Only the exact old unplayed seed at sequence zero uses the original game's creation time to initialize its first random stream. The writer checks the roster, card totals, active players, target, game range and generator draw count before continuing. Invalid state stops progression and raises a redacted diagnostic. Reseeding never repairs or replaces existing state.

@@ -4,6 +4,7 @@ import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import pg from 'pg'
 import { createClient } from 'redis'
 import type { Config } from './config.js'
+import { withClient } from './transaction.js'
 
 export function openPool(config: Config) {
   // pg would overwrite a separately supplied password with the URL's empty password.
@@ -23,9 +24,11 @@ export function openPool(config: Config) {
 }
 
 export async function migrateDatabase(pool: pg.Pool) {
-  await migrate(drizzle(pool), {
-    migrationsFolder: fileURLToPath(new URL('../drizzle/', import.meta.url)),
-  })
+  await withClient(pool, (client) =>
+    migrate(drizzle(client), {
+      migrationsFolder: fileURLToPath(new URL('../drizzle/', import.meta.url)),
+    }),
+  )
 }
 
 export function createStorage(config: Config) {

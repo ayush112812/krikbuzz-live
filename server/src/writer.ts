@@ -6,6 +6,7 @@ import { nextGame, playDelivery, type Game } from './cricket/game.js'
 import { generateDelivery, seedGenerator } from './cricket/generator.js'
 import { activeScore } from './public-score.js'
 import { balls, games, inningsSummaries, matches } from './schema.js'
+import { matchTransaction } from './transaction.js'
 
 export const intervalMs = 2500
 const manualCooldownMs = 1000
@@ -13,7 +14,14 @@ const manualCooldownMs = 1000
 type Advance =
   | { kind: 'missing' | 'inactive' | 'throttled' }
   | { kind: 'waiting'; waitMs: number }
-  | { kind: 'committed'; seq: number; at: Date; delayMs: number; waitMs: number }
+  | {
+      kind: 'committed'
+      seq: number
+      at: Date
+      delayMs: number
+      waitMs: number
+      lockReadMs?: number
+    }
 
 function resultLabel(result: Game['result']) {
   if (!result) return null
@@ -29,9 +37,11 @@ export async function advanceMatch(
   mode: 'auto' | 'manual',
   now?: Date,
 ): Promise<Advance> {
-  return db.transaction(async (tx): Promise<Advance> => {
+  return matchTransaction(db, async (tx): Promise<Advance> => {
     const matchKey = eq(matches.id, id)
+    const lockStart = performance.now()
     const [match] = await tx.select().from(matches).where(matchKey).for('update')
+    const lockReadMs = performance.now() - lockStart
     if (!match) return { kind: 'missing' }
     if (match.status !== 'live') return { kind: 'inactive' }
 
@@ -150,6 +160,6 @@ export async function advanceMatch(
     // until a durable outbox publisher succeeds on the distributed transport.
     await tx.execute(sql`select pg_notify('krikbuzz_balls',
       json_build_object('schema', current_schema(), 'matchId', ${id}::text, 'seq', ${seq}::int)::text)`)
-    return { kind: 'committed', seq, at, delayMs, waitMs }
+    return { kind: 'committed', seq, at, delayMs, waitMs, lockReadMs }
   })
 }

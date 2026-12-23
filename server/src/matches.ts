@@ -8,12 +8,14 @@ import { activeScore } from './public-score.js'
 import { cursor, readBallBatch, replay } from './replay.js'
 import { games, matches } from './schema.js'
 import { advanceMatch } from './writer.js'
+import { matchTransaction } from './transaction.js'
 
 const missing = { error: 'Match not found' }
 
 async function snapshots(db: NodePgDatabase) {
   // Pin both the active game and its small history window across concurrent rollovers.
-  return db.transaction(
+  return matchTransaction(
+    db,
     async (tx) => {
       const rows = await tx
         .select({ match: matches, active: games })

@@ -4,10 +4,11 @@ import { games, matches } from './schema.js'
 import { matchColumns } from './checkpoint.js'
 import { startGame } from './cricket/game.js'
 import { seedGenerator } from './cricket/generator.js'
+import { matchTransaction } from './transaction.js'
 
 export async function seedDemo(db: NodePgDatabase, seed = randomInt(2 ** 32)) {
   const game = startGame()
-  return db.transaction(async (tx) => {
+  return matchTransaction(db, async (tx) => {
     const created = await tx
       .insert(matches)
       .values({
