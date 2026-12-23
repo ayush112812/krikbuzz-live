@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import type { Writable } from 'node:stream'
 import { registerAuth } from './auth.js'
 import { registerMatches } from './matches.js'
+import { registerRealtime, type RealtimeOptions } from './realtime.js'
 import type { HealthResponse } from '@krikbuzz/shared'
 import type { Storage } from './storage.js'
 
@@ -10,6 +11,7 @@ export function createApp(
   storage: Storage | Pick<Storage, 'check' | 'close'>,
   logging: boolean | Writable = true,
   key: Uint8Array = randomBytes(32),
+  realtime?: RealtimeOptions,
 ) {
   const app = Fastify({
     disableRequestLogging: true,
@@ -48,6 +50,7 @@ export function createApp(
   if ('db' in storage) {
     registerAuth(app, storage.db, key)
     registerMatches(app, storage.db, key)
+    registerRealtime(app, storage.db, realtime)
   }
 
   app.get('/api/health', (): HealthResponse => ({ status: 'ok' }))

@@ -76,6 +76,49 @@ export const publicScore = z.strictObject({
   requiredRunRate: rate.nullable(),
 })
 
+const inningsCard = inningsState.extend({
+  ...publicScore.shape,
+  completedOvers: count.max(20),
+  currentOver: over.nullable(),
+  partnership: z.strictObject({ runs, legalBalls }).nullable(),
+  batting: z
+    .array(
+      batter.extend({
+        dismissal: fall.nullable(),
+        status: z.enum(['batting', 'notOut', 'out']),
+        strikeRate: rate,
+      }),
+    )
+    .max(11),
+  bowling: z.array(bowler.extend({ overs, economy: rate })).length(5),
+})
+
+const activeScore = publicScore.extend({
+  gameId,
+  battingTeam: team,
+  bowlingTeam: team,
+  striker: player,
+  nonStriker: player,
+  bowler: player,
+  currentOver: over,
+  overStarted: z.boolean(),
+  freeHit: z.boolean(),
+  nextOverToPredict: over.nullable(),
+  predictionWindow: z.strictObject({ gameId, innings, over }).nullable(),
+})
+
+export const liveScore = activeScore.extend({
+  batters: z.array(inningsCard.shape.batting.element).length(2),
+  bowling: inningsCard.shape.bowling.element,
+})
+export type LiveScore = z.infer<typeof liveScore>
+
+export const socketReady = z.strictObject({
+  type: z.literal('ready'),
+  matchId: z.string(),
+  through: count,
+})
+
 export const deliveryDetails = z.object({
   delivery: attempts.positive(),
   freeHit: z.boolean(),
@@ -87,6 +130,8 @@ export const deliveryDetails = z.object({
   inningsEnded: z.boolean(),
   gameEnded: z.boolean(),
   result: z.string().nullable(),
+  // Older rows predate the live score projection and still replay their immutable facts.
+  after: liveScore.optional(),
 })
 
 export const publicBall = z.strictObject({
@@ -118,39 +163,11 @@ export const publicBall = z.strictObject({
   commentaryStatus: z.enum(['pending', 'processing', 'ready', 'failed']),
 })
 
-const inningsCard = inningsState.extend({
-  ...publicScore.shape,
-  completedOvers: count.max(20),
-  currentOver: over.nullable(),
-  partnership: z.strictObject({ runs, legalBalls }).nullable(),
-  batting: z
-    .array(
-      batter.extend({
-        dismissal: fall.nullable(),
-        status: z.enum(['batting', 'notOut', 'out']),
-        strikeRate: rate,
-      }),
-    )
-    .max(11),
-  bowling: z.array(bowler.extend({ overs, economy: rate })).length(5),
-})
-
-export const matchSnapshot = publicScore.extend({
+export const matchSnapshot = activeScore.extend({
   id: z.string(),
   title: z.string(),
   status: z.string(),
-  gameId,
   latestSeq: count,
-  battingTeam: team,
-  bowlingTeam: team,
-  striker: player,
-  nonStriker: player,
-  bowler: player,
-  currentOver: over,
-  overStarted: z.boolean(),
-  freeHit: z.boolean(),
-  nextOverToPredict: over.nullable(),
-  predictionWindow: z.strictObject({ gameId, innings, over }).nullable(),
   lastBallAt: timestamp.nullable(),
   scorecard: z.strictObject({ innings: z.array(inningsCard).min(1).max(2) }),
   recentBalls: z.array(publicBall).max(24),
@@ -162,3 +179,19 @@ export const ballsResponse = z.strictObject({ balls: z.array(publicBall) })
 export const simulationResponse = z.strictObject({ seq: count.positive() })
 export type PublicBall = z.infer<typeof publicBall>
 export type MatchSnapshot = z.infer<typeof matchSnapshot>
+
+// Share one projection between the initial snapshot and the writer. Keep only
+// the two batters at the crease and current bowler on each historical row.
+const scoreProjection = liveScore.strip()
+export function liveScoreFromSnapshot(
+  snapshot: z.infer<typeof activeScore> & Pick<MatchSnapshot, 'scorecard'>,
+): LiveScore {
+  const current = snapshot.scorecard.innings.at(-1)
+  if (!current) throw new Error('Missing active innings')
+  const { striker, nonStriker, bowler } = snapshot
+  return scoreProjection.parse({
+    ...snapshot,
+    batters: [striker, nonStriker].map((name) => current.batting.find((b) => b.player === name)),
+    bowling: current.bowling.find((b) => b.player === bowler),
+  })
+}

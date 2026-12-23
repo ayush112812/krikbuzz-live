@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The local simulator plays continuous T20 games. Guests can read the scorecard and full delivery history over HTTP. The mobile client supports signup, login, guest access and server health checks. The live match screen, WebSocket updates, prediction submission and hosted demo are pending. AI is disabled.
+The local simulator plays continuous T20 games. Guests can read the scorecard and full delivery history over HTTP and follow new deliveries over WebSocket. The mobile client supports signup, login, guest access and server health checks. The live match screen, prediction submission and hosted demo are pending. AI is disabled.
 
 ## Run locally
 
@@ -52,7 +52,7 @@ To verify manual play, create a local admin as described above. In an API client
 
 ## Reconnect check
 
-This check needs a compatible WebSocket service you control. The local HTTP API alone cannot run it yet.
+Connect to `ws://127.0.0.1:3000/ws?matchId=demo&since=<latestSeq>` using the snapshot cursor. Each JSON ball includes `type`, `seq`, the delivery score and the active players for the next ball. The server sends a `ready` marker after replay. Resume from your last applied ball if disconnected. To check the running demo, use the following command.
 
 ```sh
 node scripts/check-live.mjs http://127.0.0.1:3000
@@ -64,4 +64,4 @@ The check reads the demo score, receives two deliveries and disconnects for seve
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace, storage, authentication, mobile account and status views, scoring engine, generator, simulator, match APIs, tests and CI. Codex checked strike rotation against a hand-scored over, tested rollback after sequence allocation and compared resumed play with uninterrupted scoring. A row lock alone would let two workers play successive balls on the same tick, so both check the deadline under that lock. A paused HTTP replay verified that a new commit waits for the next read.
+Codex implemented the workspace, storage, authentication, mobile account and status views, scoring engine, generator, simulator, match APIs, WebSocket transport, tests and CI. Codex checked strike rotation against a hand-scored over, tested rollback after sequence allocation and compared resumed play with uninterrupted scoring. A row lock alone would let two workers play successive balls on the same tick, so both check the deadline under that lock. A paused HTTP replay verified that a new commit waits for the next read. Pausing a WebSocket replay while two deliveries committed verified that both arrived in order before live mode.

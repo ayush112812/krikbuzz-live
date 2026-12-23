@@ -1,21 +1,14 @@
-import { matchesResponse, predictionWindow } from '@krikbuzz/shared'
+import { matchesResponse } from '@krikbuzz/shared'
 import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { FastifyInstance, FastifyReply } from 'fastify'
-import { z } from 'zod'
 import { requireUser } from './auth.js'
 import { CheckpointError, restoreMatch } from './checkpoint.js'
-import { score, scorecard } from './cricket/scorecard.js'
-import { readBallBatch, replay } from './replay.js'
+import { activeScore } from './public-score.js'
+import { cursor, readBallBatch, replay } from './replay.js'
 import { games, matches } from './schema.js'
 import { advanceMatch } from './writer.js'
 
-const cursor = z
-  .string()
-  .regex(/^[0-9]+$/)
-  .transform(Number)
-  .pipe(z.int().nonnegative())
-  .default(0)
 const missing = { error: 'Match not found' }
 
 async function snapshots(db: NodePgDatabase) {
@@ -34,16 +27,7 @@ async function snapshots(db: NodePgDatabase) {
       for (const { match, active } of rows) {
         const { id, title, status, latestSeq, lastBallAt } = match
         const { game } = restoreMatch(match, active)
-        const { gameId, current, firstInnings } = game
-        const card = scorecard(current)
-        const window = predictionWindow({
-          status,
-          gameId,
-          innings: current.innings,
-          legalBalls: current.legalBalls,
-          overStarted: current.overStarted,
-          inningsEnded: !current.crease,
-        })
+        const { gameId } = game
         const since = Math.max(active.startSeq - 1, latestSeq - 24)
         const recentBalls = await readBallBatch(tx, id, since, latestSeq)
         if (recentBalls.some((ball) => ball.gameId !== gameId))
@@ -61,19 +45,9 @@ async function snapshots(db: NodePgDatabase) {
           id,
           title,
           status,
-          gameId,
+          ...activeScore(game, status),
           latestSeq,
-          ...score(current),
-          ...current.crease,
-          battingTeam: current.battingTeam,
-          bowlingTeam: current.bowlingTeam,
-          currentOver: card.currentOver,
-          overStarted: current.overStarted,
-          freeHit: current.freeHit,
-          predictionWindow: window,
-          nextOverToPredict: window?.over ?? null,
           lastBallAt: lastBallAt?.toISOString() ?? null,
-          scorecard: { innings: firstInnings ? [scorecard(firstInnings), card] : [card] },
           recentBalls,
           previousResult,
         })

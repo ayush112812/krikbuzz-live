@@ -51,10 +51,16 @@ On 23 December 2026 at 12:17 IST on the Windows setup above, 1,000 games and 240
 
 Each writer fixture creates its own schema inside the verified test database and removes only that schema on close. Three simultaneous workers targeting one deadline committed one ball. Injected constraints rejected a ball after counter allocation and a summary after the innings-ending ball. Both transactions rolled back and retries kept the sequence contiguous. A fresh connection resumed a free hit after reseeding without changing the outcome. A clean export of the writer at `539ae9b` passed an offline install, lint, formatting, type checking, 97 unit and contract tests, the production build and 19 integration tests.
 
-On 23 December 2026 at 12:36 IST, `test:timing` ran the regular 2,500 ms loop on local PostgreSQL. It sampled a monotonic clock after each commit and checked the stored sequence. The 31 deliveries yielded 30 intervals with a minimum of 2,401.8 ms, median of 2,496.2 ms, nearest-rank p95 of 2,525.8 ms and maximum of 2,608.2 ms. None exceeded 3,000 ms. Suspension and outages can interrupt the cadence. WebSocket delivery latency and deployment remain unverified.
+On 23 December 2026 at 12:36 IST, `test:timing` ran the regular 2,500 ms loop on local PostgreSQL. It sampled a monotonic clock after each commit and checked the stored sequence. The 31 deliveries yielded 30 intervals with a minimum of 2,401.8 ms, median of 2,496.2 ms, nearest-rank p95 of 2,525.8 ms and maximum of 2,608.2 ms. None exceeded 3,000 ms. Suspension and outages can interrupt the cadence. This test measures the writer cadence only.
 
 ## Persisted games and HTTP history
 
 On the same setup at 12:39 IST, `test:persistence` used a controlled deadline and initial seed 1. Five games, 10 innings and sequences 1–1,218 matched uninterrupted scoring. Both archived cards, results, pending work and 10 unique innings completions reconciled. Writing and verification took 32.187 seconds excluding fixture setup and teardown.
 
 A loopback client paused at the first batch while ball 1,218 committed. The pinned response ended at 1,217 and a fresh request returned all 1,218. Suffix checks covered a game change and 499, 500, 501 and 1,000 remaining balls. Aborting a blocked replay left no checked-out database connections. Eleven focused HTTP tests also passed, covering guest access, concurrent snapshots, cursor errors, incomplete history, commentary metadata, admin authorization and manual races. These are local correctness checks.
+
+## WebSocket recovery
+
+`npm.cmd run test:integration` includes real guest sockets against Fastify and isolated PostgreSQL. Barriers pause registration and replay while another transaction commits. Tests cover the uncommitted window, consecutive wides, HTTP equality, duplicate hints, a lost tail, 500 → 502 with the first hint suppressed, a failed read, a missing row and repair, listener termination, game rollover and a 1,001-ball replay. A paused TCP reader with a corked server stream trips an 8 KiB test limit while a second socket continues. Further checks cover malformed upgrades, close codes, heartbeat, interrupted replay and shutdown.
+
+On 23 December 2026 at 13:25 IST, all ten focused tests passed on the Windows setup above. The unchanged `scripts/check-live.mjs` received 2 and 3, disconnected for seven seconds, matched HTTP history through 5 and received 6 next on loopback.

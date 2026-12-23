@@ -207,7 +207,7 @@ export function scorecard(card: Innings) {
         dismissal,
         status: dismissal ? 'out' : card.crease ? 'batting' : 'notOut',
         strikeRate: rate(b.runs, b.ballsFaced, 100),
-      }
+      } as const
     }),
     bowling: card.bowling.map((b) => ({
       ...b,

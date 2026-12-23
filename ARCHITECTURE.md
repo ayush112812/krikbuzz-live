@@ -1,16 +1,23 @@
 # Architecture
 
 ```text
-React → Vite /api proxy → Fastify
+React → Vite /api and /ws → Fastify
                             ├─ POST /api/auth/signup and /api/auth/login → PostgreSQL
                             ├─ GET /api/matches and /api/matches/:id/balls → PostgreSQL
                             ├─ POST /api/matches/:id/simulate → admin guard → delivery writer
                             ├─ GET /api/health → process status
                             └─ GET /api/ready  → PostgreSQL + Redis
-Simulator → delivery writer → PostgreSQL
+Simulator → delivery writer → PostgreSQL transaction
+                               ├─ lock match, apply delivery, increment latest_seq
+                               └─ commit ball, checkpoint, game changes and NOTIFY
+                                                            ↓
+PostgreSQL latest_seq ← 250 ms poll ──→ per-match dispatcher ← LISTEN
+PostgreSQL balls ──→ verified ranges ──→ live fan-out + per-socket replay
+                                                ↓
+                                      /ws → browser cursor
 ```
 
-The client and API share a strict health response contract. The phone view reports the last check and lets the user retry. Vite serves the client on loopback and proxies relative API requests. No provider configuration enters the client.
+The client and API share a strict health response contract. Vite serves the client on loopback and proxies relative API requests and WebSocket upgrades. No provider configuration enters the client.
 
 Fastify owns the storage lifecycle. Health always returns HTTP 200 with `{"status":"ok"}` while the server is accepting requests. Readiness runs a PostgreSQL query and a Redis ping concurrently. Concurrent probes share the same work. A failure returns 503 and the next probe retries. Shutdown drains requests and releases both clients.
 
@@ -43,6 +50,33 @@ The dedicated simulator awaits each attempt before scheduling another. An automa
 `GET /api/matches/:id/balls` accepts a decimal, nonnegative safe integer and defaults to zero. It captures the committed upper limit once, then queries `since < seq <= limit` in ascending batches of up to 500. Each query releases its connection before the client reads the batch. A Node readable stream produces a single JSON array inside the `balls` envelope and respects socket backpressure. Disconnects destroy the stream. A gap fails the request, or interrupts an already started response so a truncated history cannot parse as complete. Retry from the last applied sequence.
 
 The public serializer selects the recorded facts and score separately from current commentary and its status. Checkpoint seeds, claim details and dispatch fields stay private. Redis availability does not affect the writer or match reads.
+
+## Live deliveries
+
+Fastify upgrades guest requests on its HTTP server with `ws`. Use `/ws?matchId=demo&since=125` for deliveries after 125. A match ID contains 1–64 ASCII letters, digits, hyphens or underscores. An omitted cursor starts at zero. Malformed or repeated parameters return HTTP 400. An unknown match closes with 4404. A cursor ahead of the committed match closes with 4409 and requires a fresh snapshot. The server rejects application messages with 1008, limits input to 1 KiB and 16 fragments, and disables compression.
+
+The HTTP and WebSocket paths use the same serializer. Each JSON ball has top-level `type: "ball"`, integer `seq`, match, game, innings, participants, outcome, score, timestamp and commentary status. Only balls advance the sequence. A future commentary event can reference the original sequence without creating another delivery. Newly written balls also store `after` in their score JSON. It contains the active score, chase, prediction window and three players' figures, projected with the same code used for snapshots. This costs space per row and avoids re-scoring in the browser or fetching current state while replaying a past transition. Older rows retain their original shape.
+
+### One dispatcher per active match
+
+The simulator runs separately from the API. Its transaction queues a small PostgreSQL notification containing the schema, match ID and sequence. PostgreSQL releases it on commit. One dedicated pool connection listens while fans are connected. On failure it retries after 500 ms, backing off to five seconds, and rechecks active matches on each successful subscription. The schema distinguishes isolated fixtures sharing a database.
+
+The first subscriber's watermark initializes the dispatcher. Each later subscriber gets its own history. A notification, a new listener or a 250 ms timer can wake the same serialized loop. Concurrent triggers set a pending flag. It rechecks `matches.latest_seq` and reads up to 64 rows at a time from the indexed history. Even if only the hint for 502 arrives after 500, the loop must validate and deliver 501 first. It serializes each row once, offers it to all subscribers and advances one step. A gap or failed read leaves the cursor in place for retry. Polling catches a lost final hint and stops with the last subscriber.
+
+### Joining live traffic
+
+1. Register the socket in buffering mode with its supplied cursor S. Only then read the committed watermark H.
+2. Send S + 1 through H in order. A concurrent dispatch records only the highest pending sequence. PostgreSQL holds the buffered range, so reconnect memory stays bounded even during a long replay.
+3. Skip anything already sent. Read any remaining range through that pending sequence, repeating if it grew during I/O. Overlapping first connections also catch up to the dispatcher's cursor if their watermark reads finished out of order.
+4. Switch to live sends in the same synchronous step that observes no gap. A `{"type":"ready","matchId":"demo","through":125}` message confirms the sent cursor. It needs no client handshake. A later gap sends that socket back through ordered catch-up.
+
+A socket gets 512 KiB of queued data by default. A replay can wait up to two seconds for space with no database connection held. A blocked live send, sustained replay overload or incomplete replay closes that socket with 1013. Resume from the last **applied** ball, since bytes queued by the server may never arrive. Other clients keep moving. A ping every 15 seconds detects a missing pong by the next tick. Shutdown sends 1001, allows one second for close, then terminates remaining peers before storage teardown.
+
+Logs report active sockets, close codes, listener changes, periodic committed and dispatched cursors, lag, retries and slow readers. An API restart loses only local cursors. Reconnecting clients supply their own cursors and a new dispatcher starts at its first captured watermark. Simulation continues with no subscribers.
+
+### Distributed transport boundary
+
+`published_at` stays null. Neither PostgreSQL notification nor a local socket write acknowledges distributed publication. A future ordered publisher can read pending rows, publish via Redis and mark success in order. Each API can feed those hints to the same dispatcher and keep PostgreSQL reconciliation for duplicates and loss. Distributed fan-out and Redis replay caching remain pending.
 
 ## T20 scoring
 

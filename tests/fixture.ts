@@ -1,4 +1,5 @@
 import type pg from 'pg'
+import { createAccount } from '../server/src/accounts.js'
 import { migrateDatabase, openPool } from '../server/src/storage.js'
 
 // Never inherit a target from the caller's environment.
@@ -22,6 +23,16 @@ export async function verifyDatabase(pool: pg.Pool) {
     rows[0].rolsuper !== false
   )
     throw new Error('Unexpected test database or role')
+}
+
+// Drizzle query errors can include the bound hash. Keep fixture failures
+// visible without letting the test runner print account parameters.
+export async function createTestAccount(...args: Parameters<typeof createAccount>) {
+  try {
+    return await createAccount(...args)
+  } catch {
+    throw new Error('Could not create isolated test account')
+  }
 }
 
 export async function testPool() {

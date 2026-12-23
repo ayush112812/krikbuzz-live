@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict'
-import { matchesResponse } from '@krikbuzz/shared'
+import { ballsResponse, liveScoreFromSnapshot, matchesResponse } from '@krikbuzz/shared'
 import { createApp } from '../../server/src/app.js'
 import { nextGame, playDelivery, startGame } from '../../server/src/cricket/game.js'
 import { generateDelivery, seedGenerator } from '../../server/src/cricket/generator.js'
@@ -79,6 +79,10 @@ async function verify() {
       })
       const cards = active.firstInnings ? [active.firstInnings, active.current] : [active.current]
       assert.deepEqual(snapshot.scorecard.innings, cards.map(scorecard))
+      const closed = await fetch(origin + '/api/matches/demo/balls?since=' + (seq - 1))
+      const [last] = ballsResponse.parse(await closed.json()).balls
+      assert.deepEqual(last?.after, liveScoreFromSnapshot(snapshot))
+      assert.deepEqual(last?.score, delivery.score)
       if (state.result) {
         assert.deepEqual(snapshot.recentBalls, [])
         assert(snapshot.previousResult)

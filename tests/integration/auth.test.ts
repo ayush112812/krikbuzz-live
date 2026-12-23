@@ -4,9 +4,8 @@ import { SignJWT, decodeJwt } from 'jose'
 import { afterAll, beforeAll, expect, it } from 'vitest'
 import { createApp } from '../../server/src/app.js'
 import { createStorage } from '../../server/src/storage.js'
-import { createAccount } from '../../server/src/accounts.js'
 import { requireUser } from '../../server/src/auth.js'
-import { fixture, testPool } from '../fixture.js'
+import { createTestAccount, fixture, testPool } from '../fixture.js'
 import { authResponse } from '@krikbuzz/shared'
 
 const key = randomBytes(32)
@@ -128,17 +127,17 @@ it('rejects malformed JSON, invalid email, missing fields and invalid passwords'
 it('uses identical responses for unknown email and wrong password', async () => {
   const email = randomUUID() + '@example.com'
   emails.push(email)
-  await createAccount(storage.db, { ...account, email }, 'fan')
+  await createTestAccount(storage.db, { ...account, email }, 'fan')
   const known = await post('login', { email, password: password + 'x' })
   const unknown = await post('login', { email: randomUUID() + '@example.com', password })
   expect(known.status).toBe(401)
   expect(known).toEqual(unknown)
 })
 it('checks token signature, algorithm, expiration and authoritative role on every request', async () => {
-  const user = await createAccount(storage.db, admin, 'admin')
+  const user = await createTestAccount(storage.db, admin, 'admin')
   expect(user?.role).toBe('admin')
   expect(
-    await createAccount(storage.db, { ...admin, password: randomUUID() }, 'fan'),
+    await createTestAccount(storage.db, { ...admin, password: randomUUID() }, 'fan'),
   ).toBeUndefined()
   const session = await login(admin.email)
   expect(await access(session.token)).toBe(200)

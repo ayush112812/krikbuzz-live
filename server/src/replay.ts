@@ -2,11 +2,19 @@ import { Readable } from 'node:stream'
 import { deliveryDetails, publicBall, publicScore, type PublicBall } from '@krikbuzz/shared'
 import { and, asc, eq, gt, lte } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
+import { z } from 'zod'
 import { balls, matches } from './schema.js'
 
 const batchSize = 500
 const scoreFields = publicScore.strip()
 const ballFields = publicBall.strip()
+
+export const cursor = z
+  .string()
+  .regex(/^[0-9]+$/)
+  .transform(Number)
+  .pipe(z.int().nonnegative())
+  .default(0)
 
 // The two projections allowlist the wire fields, including nested score JSON.
 // Enrichment comes from the current row, never from the stored scoring facts.
@@ -43,20 +51,23 @@ export async function readBallBatch(
   return rows.map(serializeDelivery)
 }
 
-export async function replay(db: NodePgDatabase, id: string, since: number) {
+export async function highWater(db: NodePgDatabase, id: string) {
   const [match] = await db
     .select({ latestSeq: matches.latestSeq })
     .from(matches)
     .where(eq(matches.id, id))
-  if (!match) return null
+  return match?.latestSeq
+}
 
-  const through = match.latestSeq
+export async function replay(db: NodePgDatabase, id: string, since: number) {
+  const through = await highWater(db, id)
+  if (through === undefined) return null
   let page = await readBallBatch(db, id, since, through)
   if (since + page.length >= through) return { balls: page }
 
   // Fastify pipes this stream and destroys it on disconnect. Each bounded
   // query releases its pool connection before any bytes wait for a reader.
-  async function* chunks() {
+  async function* chunks(through: number) {
     let cursor = since
     while (cursor < through) {
       const prefix = cursor === since ? '{"balls":[' : ','
@@ -73,5 +84,5 @@ export async function replay(db: NodePgDatabase, id: string, since: number) {
     }
     yield ']}'
   }
-  return Readable.from(chunks(), { objectMode: false, highWaterMark: 1 })
+  return Readable.from(chunks(through), { objectMode: false, highWaterMark: 1 })
 }

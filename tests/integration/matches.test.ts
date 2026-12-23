@@ -1,10 +1,16 @@
 import { randomBytes, randomUUID } from 'node:crypto'
-import { authResponse, ballsResponse, matchesResponse, simulationResponse } from '@krikbuzz/shared'
+import {
+  authResponse,
+  ballsResponse,
+  liveScoreFromSnapshot,
+  matchesResponse,
+  simulationResponse,
+} from '@krikbuzz/shared'
 import { SignJWT } from 'jose'
 import { afterEach, beforeEach, expect, it } from 'vitest'
-import { createAccount } from '../../server/src/accounts.js'
 import { createApp } from '../../server/src/app.js'
 import { advanceMatch } from '../../server/src/writer.js'
+import { createTestAccount } from '../fixture.js'
 import { isolatedMatch } from '../match-fixture.js'
 
 const key = randomBytes(32)
@@ -87,6 +93,7 @@ it('pins guest snapshots to the same committed state during concurrent writes an
         seq: view.latestSeq,
         gameId: view.gameId,
         createdAt: view.lastBallAt,
+        after: liveScoreFromSnapshot(view),
         score: {
           runs: view.runs,
           wickets: view.wickets,
@@ -109,6 +116,15 @@ it('pins guest snapshots to the same committed state during concurrent writes an
   expect(await history('?since=30')).toEqual([])
   expect(await history('?since=9007199254740991')).toEqual([])
 }, 15000)
+
+it('still reads older deliveries without the active player projection', async () => {
+  await advanceMatch(fixture.db, 'demo', 'auto')
+  const [original] = await history()
+  expect(original?.after).toBeDefined()
+  await fixture.pool.query("UPDATE balls SET score_after = score_after - 'after' WHERE seq=1")
+  expect(await history()).toEqual([{ ...original, after: undefined }])
+  expect(liveScoreFromSnapshot(await snapshot())).toEqual(original?.after)
+})
 
 it('keeps scoring facts stable and hides claim and dispatch metadata during enrichment', async () => {
   await advanceMatch(fixture.db, 'demo', 'auto')
@@ -152,7 +168,7 @@ it('rejects non-decimal, duplicate, fractional and unsafe cursors', async () => 
 
 async function login(role: 'fan' | 'admin') {
   const account = { name: 'Test', email: randomUUID() + '@example.com', password: randomUUID() }
-  await createAccount(fixture.db, account, role)
+  await createTestAccount(fixture.db, account, role)
   const response = await fetch(origin + '/api/auth/login', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

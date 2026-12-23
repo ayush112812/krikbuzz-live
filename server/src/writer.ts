@@ -1,8 +1,10 @@
+import { liveScoreFromSnapshot } from '@krikbuzz/shared'
 import { and, eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { CheckpointError, matchColumns, restoreMatch } from './checkpoint.js'
 import { nextGame, playDelivery, type Game } from './cricket/game.js'
 import { generateDelivery, seedGenerator } from './cricket/generator.js'
+import { activeScore } from './public-score.js'
 import { balls, games, inningsSummaries, matches } from './schema.js'
 
 export const intervalMs = 2500
@@ -110,6 +112,7 @@ export async function advanceMatch(
         inningsEnded,
         gameEnded: state.result !== null,
         result,
+        after: liveScoreFromSnapshot(activeScore(active, match.status)),
       },
     })
 
@@ -143,6 +146,10 @@ export async function advanceMatch(
         startedAt: at,
       })
     }
+    // PostgreSQL delivers this wake-up only on commit. The row remains unpublished
+    // until a durable outbox publisher succeeds on the distributed transport.
+    await tx.execute(sql`select pg_notify('krikbuzz_balls',
+      json_build_object('schema', current_schema(), 'matchId', ${id}::text, 'seq', ${seq}::int)::text)`)
     return { kind: 'committed', seq, at, delayMs, waitMs }
   })
 }
