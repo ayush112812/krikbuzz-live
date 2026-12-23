@@ -52,7 +52,7 @@ To verify manual play, create a local admin as described above. In an API client
 
 ## Reconnect check
 
-Connect to `ws://127.0.0.1:3000/ws?matchId=demo&since=<latestSeq>` using the snapshot cursor. Each JSON ball includes `type`, `seq`, the delivery score and the active players for the next ball. The server sends a `ready` marker after replay. Resume from your last applied ball if disconnected. To check the running demo, use the following command.
+Connect to `ws://127.0.0.1:3000/ws?matchId=demo&since=<latestSeq>` using the snapshot cursor. Each JSON ball includes `type`, `seq` and the delivery score. New balls also include `after` with the next active players. The browser checks older replays against a fresh scorecard. The server sends a `ready` marker after replay. Resume from your last applied ball if disconnected. To check the running demo, use the following command.
 
 ```sh
 node scripts/check-live.mjs http://127.0.0.1:3000

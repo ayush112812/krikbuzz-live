@@ -6,6 +6,7 @@ type Receipt = { ball: PublicBall; at: number; replay: boolean }
 
 export class Fan {
   receipts: Receipt[] = []
+  cursors: number[] = []
   ready: { through: number; duration: number } | undefined
   socket: WebSocket | undefined
   errors = 0
@@ -17,6 +18,7 @@ export class Fan {
   }
 
   connect(origin: string) {
+    this.cursors.push(this.cursor)
     const url = new URL('/ws?matchId=demo&since=' + this.cursor, origin)
     url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
     this.ready = undefined

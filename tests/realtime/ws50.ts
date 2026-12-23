@@ -2,14 +2,15 @@ import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 import { isDeepStrictEqual } from 'node:util'
 import { ballsResponse, type PublicBall } from '@krikbuzz/shared'
-import { sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { playDelivery, startGame } from '../../server/src/cricket/game.js'
 import { generateDelivery, seedGenerator } from '../../server/src/cricket/generator.js'
 import { runSimulator } from '../../server/src/simulator.js'
+import { matchTransaction } from '../../server/src/transaction.js'
 import { advanceMatch, intervalMs } from '../../server/src/writer.js'
 import { Fan } from './fan.js'
-import { withLoopbackApi } from './loopback.js'
+import { distribution, prefill, until, withLoopbackApi } from './loopback.js'
+import { completeSession, validLatency } from './session.js'
 
 const stable = 30
 const interruptionMs = 15000
@@ -17,14 +18,6 @@ const missed = interruptionMs / intervalMs
 const total = stable + missed + 2
 
 type Commit = { seq: number; before: number; ack: number }
-
-async function until(test: () => boolean, timeout: number, reason: string) {
-  const deadline = performance.now() + timeout
-  while (!test()) {
-    assert(performance.now() < deadline, reason)
-    await delay(10)
-  }
-}
 
 // Locate a real rollover inside the interruption. Only prefill bypasses the fixture's wait.
 async function prepare(db: NodePgDatabase) {
@@ -39,28 +32,8 @@ async function prepare(db: NodePgDatabase) {
   }
   const since = length - stable - Math.floor(missed / 2)
   assert(since > 0)
-  for (let seq = 1; seq <= since; seq++) {
-    await db.execute(sql`UPDATE matches SET next_due_at = clock_timestamp() WHERE id = 'demo'`)
-    const result = await advanceMatch(db, 'demo', 'auto')
-    assert.equal(result.kind, 'committed')
-    assert.equal(result.seq, seq)
-  }
+  await prefill(db, since)
   return since
-}
-
-function distribution(values: number[]) {
-  if (!values.length) return null
-  const sorted = [...values].sort((a, b) => a - b)
-  const n = sorted.length
-  const p = (fraction: number) => sorted[Math.ceil(n * fraction) - 1]!
-  return {
-    min: sorted[0],
-    median: (p(0.5) + sorted[Math.floor(n / 2)]!) / 2,
-    p95: p(0.95),
-    p99: p(0.99),
-    max: sorted.at(-1),
-    negative: sorted.filter((x) => x < 0).length,
-  }
 }
 
 function compare(fans: Fan[], expected: PublicBall[], times: Map<number, Commit>, replay = false) {
@@ -119,7 +92,7 @@ function compare(fans: Fan[], expected: PublicBall[], times: Map<number, Commit>
     !outOfOrder &&
     !invalid &&
     !atLeastOneSecond &&
-    upper.every((ms) => Number.isFinite(ms) && ms >= 0)
+    upper.every((ms, i) => validLatency(ms, lower[i]!))
   return { report, passed }
 }
 
@@ -141,7 +114,7 @@ async function measure(origin: string, db: NodePgDatabase) {
     simulator = runSimulator(async () => {
       // advanceMatch uses a savepoint here. The outer COMMIT lies between the two
       // observations on the same monotonic clock used in every message callback.
-      const { result, before } = await db.transaction(async (tx) => {
+      const { result, before } = await matchTransaction(db, async (tx) => {
         const result = await advanceMatch(tx, 'demo', 'auto')
         return { result, before: performance.now() }
       })
@@ -180,6 +153,11 @@ async function measure(origin: string, db: NodePgDatabase) {
       balls.map((b) => b.seq),
     )
     const times = new Map(commits.map((c) => [c.seq, c]))
+    const end = balls.at(-1)!.seq
+    const offlineRange = { since: since + stable, through: since + stable + missed }
+    const complete = fans.filter((fan) =>
+      completeSession(fan, since, end, returning.includes(fan) ? [offlineRange] : []),
+    ).length
     const lost = balls.slice(stable, stable + missed)
     assert.notEqual(lost[0]!.gameId, lost.at(-1)!.gameId)
     const live = compare(fans, balls.slice(0, stable), times)
@@ -202,6 +180,7 @@ async function measure(origin: string, db: NodePgDatabase) {
     console.log(
       JSON.stringify({
         live: live.report,
+        sessions: { complete, expected: fans.length, through: end },
         continuous: continuous.report,
         replay: replay.report,
         resumed: resumed.report,
@@ -216,6 +195,7 @@ async function measure(origin: string, db: NodePgDatabase) {
       }),
     )
     assert.equal(errors + unexpectedCloses, 0)
+    assert.equal(complete, fans.length, 'Incomplete or out-of-order client session')
     assert.equal(recovered.length, returning.length)
     assert(
       intervals.every((ms) => ms > 0 && ms <= 3000),
