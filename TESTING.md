@@ -14,6 +14,8 @@ docker compose --profile test up -d --wait postgres-test redis-test
 npm.cmd run test:integration
 npm.cmd run test:persistence
 npm.cmd run test:timing
+npm.cmd run test:live
+npm.cmd run test:ws50
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
 npm.cmd run test:e2e
 ```
@@ -64,3 +66,22 @@ A loopback client paused at the first batch while ball 1,218 committed. The pinn
 `npm.cmd run test:integration` includes real guest sockets against Fastify and isolated PostgreSQL. Barriers pause registration and replay while another transaction commits. Tests cover the uncommitted window, consecutive wides, HTTP equality, duplicate hints, a lost tail, 500 → 502 with the first hint suppressed, a failed read, a missing row and repair, listener termination, game rollover and a 1,001-ball replay. A paused TCP reader with a corked server stream trips an 8 KiB test limit while a second socket continues. Further checks cover malformed upgrades, close codes, heartbeat, interrupted replay and shutdown.
 
 On 23 December 2026 at 13:25 IST, all ten focused tests passed on the Windows setup above. The unchanged `scripts/check-live.mjs` received 2 and 3, disconnected for seven seconds, matched HTTP history through 5 and received 6 next on loopback.
+
+## Local fan-out
+
+Start the test containers above. Both `test:live` and `test:ws50` create an isolated schema and a separate loopback Fastify process. The former runs the original one-client reconnect script against the regular simulator. The latter seeds a real game up to sequence 217 using accelerated deadlines, waits for all 50 sockets to acknowledge that position, then uses the usual 2.5-second cadence. CI runs the shorter network and race cases. Run the full measurement separately.
+
+The test writer wraps each regular writer transaction in an outer transaction. Its monotonic clock records the instant just before returning control to the driver for COMMIT, the observed acknowledgement and the start of each client message callback. PostgreSQL commits somewhere between those first two observations. The upper bound includes driver scheduling and the trip to the database before the commit. The lower bound subtracts the acknowledgement time and can be negative. The script reports both, preserves negatives and fails on an invalid upper bound or any upper bound at least 1,000 ms. It never uses the row timestamp. The API has its own process and clock. Only the writer and receiving clients need the common clock.
+
+On 23 December 2026 at 13:27 IST on the Windows setup above with server `159b12c`, each client matched the final HTTP ledger for its window, including the last ball. The stable phase covered sequences 218–247. The table uses milliseconds, the midpoint median and nearest-rank percentiles.
+
+| Live phase                             | Actual / expected |   Min | Median |   p95 |   p99 |   Max |
+| -------------------------------------- | ----------------: | ----: | -----: | ----: | ----: | ----: |
+| 50 clients, 30 balls, upper bound      |     1,500 / 1,500 | 12.08 |  21.70 | 40.28 | 46.45 | 48.06 |
+| Same receipts, from acknowledgement    |     1,500 / 1,500 |  7.79 |  14.96 | 32.03 | 41.32 | 43.06 |
+| 40 continuously connected, upper bound |         320 / 320 | 10.20 |  19.74 | 28.76 | 30.12 | 30.50 |
+| 10 after reconnect, upper bound        |           20 / 20 | 25.05 |  26.70 | 28.62 | 28.76 | 28.76 |
+
+Ten clients disconnected for 15.013 seconds and replayed all 60 missed receipts, covering sequences 248–253 and the game change at 250. All ten resumed live at 254. Connection start to replay completion took 59.12–101.13 ms, median 83.08 ms. The remaining 40 received all eight balls live. There were zero missing, duplicated, out-of-order or invalid receipts, unexpected disconnections, negative latencies or live receipts at or over one second. The COMMIT bracket was 4.20–12.41 ms and the longest interval between acknowledgements was 2,548.40 ms.
+
+This measures a single local API on loopback. Internet latency, TLS, multiple instances and distributed publication still need separate verification.

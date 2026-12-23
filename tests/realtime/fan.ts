@@ -1,0 +1,64 @@
+import { publicBall, socketReady, type PublicBall } from '@krikbuzz/shared'
+import { once } from 'node:events'
+import WebSocket from 'ws'
+
+type Receipt = { ball: PublicBall; at: number; replay: boolean }
+
+export class Fan {
+  receipts: Receipt[] = []
+  ready: { through: number; duration: number } | undefined
+  socket: WebSocket | undefined
+  errors = 0
+  unexpectedCloses = 0
+  cursor: number
+
+  constructor(since: number) {
+    this.cursor = since
+  }
+
+  connect(origin: string) {
+    const url = new URL('/ws?matchId=demo&since=' + this.cursor, origin)
+    url.protocol = url.protocol === 'https:' ? 'wss:' : 'ws:'
+    this.ready = undefined
+    const started = performance.now()
+    const socket = new WebSocket(url, { handshakeTimeout: 5000 })
+    this.socket = socket
+    socket.on('error', () => this.errors++)
+    socket.on('close', () => {
+      if (this.socket === socket) {
+        this.unexpectedCloses++
+        this.socket = undefined
+      }
+    })
+    socket.on('message', (data) => {
+      const at = performance.now()
+      try {
+        const message = JSON.parse(data.toString())
+        if (message.type === 'ready') {
+          const { through, matchId } = socketReady.parse(message)
+          if (this.ready || through !== this.cursor || matchId !== 'demo') this.errors++
+          this.ready = { through, duration: at - started }
+          return
+        }
+        const ball = publicBall.parse(message)
+        this.receipts.push({ ball, at, replay: !this.ready })
+        if (ball.matchId === 'demo' && ball.seq === this.cursor + 1) this.cursor = ball.seq
+      } catch {
+        this.errors++
+      }
+    })
+  }
+
+  async disconnect() {
+    const socket = this.socket
+    if (!socket) return
+    this.socket = undefined
+    const closed = once(socket, 'close', { signal: AbortSignal.timeout(3000) })
+    try {
+      socket.close(1000)
+      await closed
+    } finally {
+      socket.terminate()
+    }
+  }
+}

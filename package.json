@@ -34,6 +34,8 @@
     "test:cricket": "node --import tsx tests/cricket/verify.ts",
     "test:persistence": "npm run build:shared && node --import tsx tests/simulation/persistence.ts",
     "test:timing": "npm run build:shared && node --import tsx tests/simulation/timing.ts",
+    "test:live": "npm run build:shared && node --import tsx tests/realtime/check-live.ts",
+    "test:ws50": "npm run build:shared && node --import tsx tests/realtime/ws50.ts",
     "test:integration": "npm run build:shared && vitest run --no-file-parallelism tests/integration",
     "test:e2e": "npm run build:shared && playwright test"
   },

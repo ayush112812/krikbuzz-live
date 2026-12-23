@@ -58,7 +58,7 @@ Connect to `ws://127.0.0.1:3000/ws?matchId=demo&since=<latestSeq>` using the sna
 node scripts/check-live.mjs http://127.0.0.1:3000
 ```
 
-The check reads the demo score, receives two deliveries and disconnects for seven seconds. It checks that HTTP history reaches the last sequence observed before the request, compares delivery facts with the WebSocket replay and checks the next sequence. Commentary can change while a fan is away. It covers one client. Fan-out latency needs a separate load test.
+The check reads the demo score, receives two deliveries and disconnects for seven seconds. It checks that HTTP history reaches the last sequence observed before the request, compares delivery facts with the WebSocket replay and checks the next sequence. Commentary can change while a fan is away. For isolated local checks, start the [test services](TESTING.md) and run `npm.cmd run test:live` or `npm.cmd run test:ws50`. The latter checks 50 clients and a group reconnect across games.
 
 ## AI usage
 
