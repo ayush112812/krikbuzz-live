@@ -23,6 +23,18 @@ Each ball records physical runs independently of bat runs and extras. Game and o
 
 `users` enforces normalized unique emails and fan/admin roles. Predictions reference a user and game and allow one bucket per user, game, innings and over. Chat references the same owners. Each innings summary references a game and the final delivery in its match.
 
+## T20 scoring
+
+`startGame` uses the seeded Coast and Hills XIs. Names identify players within these fixed rosters. Coast bats first. Five bowlers rotate in order, so each can bowl at most four overs and never two in a row. `playDelivery` checks the requested innings and validates one outcome. It returns a new game, the delivery with its original participants and post-ball score, and separate over and innings end flags. Its delivery number counts attempts within an innings, including extras. Only the future database writer assigns a public sequence.
+
+Completed runs change ends on odd counts. A penalty or boundary allowance leaves the ends alone. The sixth legal ball switches ends after any replacement batter arrives. No-balls count as [balls faced](https://nswcusa.cricketnsw.com.au/app/uploads/2020/05/Scorers-Manual-130922-w-sheets.pdf#page=47), wides do not, and neither advances the over. Bowling figures count wide and no-ball deliveries while the extras breakdown counts runs. Byes and leg byes can leave a maiden intact. The scorecard derives overs, rates, batting status and the current partnership from integer counters and falls of wickets.
+
+The simulation supports bowled, caught and lbw on ordinary legal balls. A run-out models a failed return to either original end before crossing, with no completed run or bowler credit. This is the only supported free-hit dismissal. Illegal balls carry a free hit forward. The demo excludes dismissals on illegal balls, mixed extras on a no-ball, overthrows and interruptions.
+
+Ten wickets or 120 legal balls close an innings. The first card is retained while a fresh chase opens at one more than that total. Scoring stops at victory, including on a penalty alone. A winning boundary counts in full under [ICC clauses 16.5 and 21.19](https://images.icc-cricket.com/image/upload/prd/rz8dfczzfiwa0pwzmcs3.pdf). Equal final scores stand as a tie. `nextGame` prepares a separate game only after a result.
+
+The shared `predictionWindow` returns just the upcoming over. The first attempt locks it even if illegal. No window exists during over 20 or after completion. A prepared innings opens over 1. The three buckets are 0–5, 6–10 and 11+ runs including extras, worth 10, 3 or 0 points by distance from the chosen bucket. Submission and settlement are pending.
+
 ## Authentication
 
 Shared Zod contracts trim and lowercase email and strip unrecognized input. Signup explicitly selects the fan role. Argon2id uses a random salt and memory-hard hashing (19 MiB, two passes, one lane). Hashing happens before the insert. A unique email constraint and `ON CONFLICT DO NOTHING` resolve races without overwriting accounts. Unknown logins still verify a dummy hash. Each API process limits auth traffic by source IP to 20 attempts per minute. A trusted proxy and shared limiter will be needed before scaling out.

@@ -38,4 +38,6 @@ The authentication suite uses loopback HTTP, random credentials and the isolated
 
 Four browser tests passed in Edge at 360 × 740. They cover keyboard signup, one request during repeated submission, failed and successful login, logout, expiry with the browser clock advanced, guest access, connection errors and the health proxy.
 
+The 72 scoring and prediction cases passed locally on 23 December 2026. The eight-delivery example produced 11/0 in 1.0 overs at 11.00 runs per over. A. Rao scored 4 off 4 and faced next, P. Das scored 5 off 3 and extras added 2. The tests also cover free hits, run-outs at both ends, a maiden with byes, final-ball wickets, tied scores, winning penalties and all nine bucket pairs.
+
 Deployed performance and match replay remain unverified.
