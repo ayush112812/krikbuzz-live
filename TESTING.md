@@ -12,6 +12,7 @@ npm.cmd run build
 docker compose --profile test config --quiet
 docker compose --profile test up -d --wait postgres-test redis-test
 npm.cmd run test:integration
+npm.cmd run test:persistence
 npm.cmd run test:timing
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
 npm.cmd run test:e2e
@@ -48,6 +49,12 @@ On 23 December 2026 at 12:17 IST on the Windows setup above, 1,000 games and 240
 
 ## Simulator checks
 
-Each writer fixture creates its own schema inside the verified test database and removes only that schema on close. Three simultaneous workers targeting one deadline committed one ball. Injected constraints rejected a ball after counter allocation and a summary after the innings-ending ball. Both transactions rolled back and retries kept the sequence contiguous. A fresh connection resumed a free hit after reseeding without changing the outcome.
+Each writer fixture creates its own schema inside the verified test database and removes only that schema on close. Three simultaneous workers targeting one deadline committed one ball. Injected constraints rejected a ball after counter allocation and a summary after the innings-ending ball. Both transactions rolled back and retries kept the sequence contiguous. A fresh connection resumed a free hit after reseeding without changing the outcome. A clean export of the writer at `539ae9b` passed an offline install, lint, formatting, type checking, 97 unit and contract tests, the production build and 19 integration tests.
 
 On 23 December 2026 at 12:36 IST, `test:timing` ran the regular 2,500 ms loop on local PostgreSQL. It sampled a monotonic clock after each commit and checked the stored sequence. The 31 deliveries yielded 30 intervals with a minimum of 2,401.8 ms, median of 2,496.2 ms, nearest-rank p95 of 2,525.8 ms and maximum of 2,608.2 ms. None exceeded 3,000 ms. Suspension and outages can interrupt the cadence. WebSocket delivery latency and deployment remain unverified.
+
+## Persisted games and HTTP history
+
+On the same setup at 12:39 IST, `test:persistence` used a controlled deadline and initial seed 1. Five games, 10 innings and sequences 1–1,218 matched uninterrupted scoring. Both archived cards, results, pending work and 10 unique innings completions reconciled. Writing and verification took 32.187 seconds excluding fixture setup and teardown.
+
+A loopback client paused at the first batch while ball 1,218 committed. The pinned response ended at 1,217 and a fresh request returned all 1,218. Suffix checks covered a game change and 499, 500, 501 and 1,000 remaining balls. Aborting a blocked replay left no checked-out database connections. Eleven focused HTTP tests also passed, covering guest access, concurrent snapshots, cursor errors, incomplete history, commentary metadata, admin authorization and manual races. These are local correctness checks.

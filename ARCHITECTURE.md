@@ -3,6 +3,8 @@
 ```text
 React → Vite /api proxy → Fastify
                             ├─ POST /api/auth/signup and /api/auth/login → PostgreSQL
+                            ├─ GET /api/matches and /api/matches/:id/balls → PostgreSQL
+                            ├─ POST /api/matches/:id/simulate → admin guard → delivery writer
                             ├─ GET /api/health → process status
                             └─ GET /api/ready  → PostgreSQL + Redis
 Simulator → delivery writer → PostgreSQL
@@ -34,6 +36,14 @@ The final delivery keeps its own game, innings, participants and score. Each com
 
 The dedicated simulator awaits each attempt before scheduling another. An automatic attempt must be due under the lock, so a competing process sees the new deadline. Up to 500 ms of lateness keeps the original 2,500 ms cadence. A longer interruption schedules from the resumed delivery without catch-up. Manual play requires at least one second since any ball and moves the deadline to 2,500 ms after the new ball. The loop subtracts elapsed work, retries failures with backoff from 250 to 2,500 ms and drains in-flight work on shutdown. The separate status check reads committed progress against the database clock. A missing delivery or a gap over three seconds flags a stall.
 
+## Match reads
+
+`GET /api/matches` uses a short, read-only repeatable-read transaction for the active game, latest sequence, previous result and last 24 deliveries of the active game. At rollover, `latestSeq` still identifies the final ball of the previous game. The new scorecard starts at zero with an empty recent list. The previous result remains visible separately. A guest can use the same cursor across the transition.
+
+`GET /api/matches/:id/balls` accepts a decimal, nonnegative safe integer and defaults to zero. It captures the committed upper limit once, then queries `since < seq <= limit` in ascending batches of up to 500. Each query releases its connection before the client reads the batch. A Node readable stream produces a single JSON array inside the `balls` envelope and respects socket backpressure. Disconnects destroy the stream. A gap fails the request, or interrupts an already started response so a truncated history cannot parse as complete. Retry from the last applied sequence.
+
+The public serializer selects the recorded facts and score separately from current commentary and its status. Checkpoint seeds, claim details and dispatch fields stay private. Redis availability does not affect the writer or match reads.
+
 ## T20 scoring
 
 `startGame` uses the seeded Coast and Hills XIs. Names identify players within these fixed rosters. Coast bats first. Five bowlers rotate in order, so each can bowl at most four overs and never two in a row. `playDelivery` checks the requested innings and validates one outcome. It returns a new game, the delivery with its original participants and post-ball score, and separate over and innings end flags. Its delivery number counts attempts within an innings, including extras. Only the database writer assigns a public sequence.
@@ -52,6 +62,6 @@ The shared `predictionWindow` returns just the upcoming over. The first attempt 
 
 Shared Zod contracts trim and lowercase email and strip unrecognized input. Signup explicitly selects the fan role. Argon2id uses a random salt and memory-hard hashing (19 MiB, two passes, one lane). Hashing happens before the insert. A unique email constraint and `ON CONFLICT DO NOTHING` resolve races without overwriting accounts. Unknown logins still verify a dummy hash. Each API process limits auth traffic by source IP to 20 attempts per minute. A trusted proxy and shared limiter will be needed before scaling out.
 
-HS256 tokens contain a UUID subject, issuer, audience, issue time and 30-minute expiry. The Bearer guard validates these fields and the signature before reading the current role from PostgreSQL. Demotion takes effect on the next guarded request. The simulation route remains pending. Logs omit request bodies and authorization headers.
+HS256 tokens contain a UUID subject, issuer, audience, issue time and 30-minute expiry. The Bearer guard validates these fields and the signature before reading the current role from PostgreSQL. Demotion takes effect on the next guarded request. Manual simulation checks this role before match lookup and accepts an empty request or `{}`. Client-supplied outcomes and query options are rejected. Logs omit request bodies and authorization headers.
 
 The browser keeps the token only in React memory and reads its expiry for UI timing. Reloading requires login again. This avoids persistent browser storage, but injected scripts could still access a live session. Logout discards the local token. A copied token remains valid until expiry unless its key changes or the user is removed.

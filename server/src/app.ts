@@ -2,6 +2,7 @@ import Fastify from 'fastify'
 import { randomBytes } from 'node:crypto'
 import type { Writable } from 'node:stream'
 import { registerAuth } from './auth.js'
+import { registerMatches } from './matches.js'
 import type { HealthResponse } from '@krikbuzz/shared'
 import type { Storage } from './storage.js'
 
@@ -44,7 +45,10 @@ export function createApp(
     return reply.code(500).send({ error: 'Internal server error' })
   })
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: 'Not found' }))
-  if ('db' in storage) registerAuth(app, storage.db, key)
+  if ('db' in storage) {
+    registerAuth(app, storage.db, key)
+    registerMatches(app, storage.db, key)
+  }
 
   app.get('/api/health', (): HealthResponse => ({ status: 'ok' }))
   app.get('/api/ready', async (_request, reply) => {

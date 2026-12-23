@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The local simulator plays continuous T20 games and saves each delivery in PostgreSQL. The mobile client supports signup, login, guest access and server health checks. The live match screen, prediction submission and hosted demo are pending. AI is disabled.
+The local simulator plays continuous T20 games. Guests can read the scorecard and full delivery history over HTTP. The mobile client supports signup, login, guest access and server health checks. The live match screen, WebSocket updates, prediction submission and hosted demo are pending. AI is disabled.
 
 ## Run locally
 
@@ -30,13 +30,29 @@ Stop the local processes with Ctrl+C. Restarting resumes from the last commit wi
 
 `POST /api/auth/signup` takes `email`, `name` and an 8–256 character `password`. `POST /api/auth/login` takes `email` and `password`. Both return a token and a public user profile. Public signup always creates a fan.
 
-For a controlled local account, set `ACCOUNT_EMAIL`, `ACCOUNT_NAME` and `ACCOUNT_PASSWORD` privately in the ignored root `.env`. Run `npm.cmd run account:create -- admin` or `npm.cmd run account:create -- fan`, then remove those three values. The command never updates an existing account. There is no public admin signup or simulation route.
+For a controlled local account, set `ACCOUNT_EMAIL`, `ACCOUNT_NAME` and `ACCOUNT_PASSWORD` privately in the ignored root `.env`. Run `npm.cmd run account:create -- admin` or `npm.cmd run account:create -- fan`, then remove those three values. The command never updates an existing account. There is no public admin signup.
 
 By default, restarting the local API invalidates tokens. To keep sessions valid across restarts, supply a private, randomly generated `JWT_SECRET` of at least 32 characters. Production mode requires it.
 
-## Check a running match service
+## Follow the demo
 
-This check needs a compatible match service you control. Match endpoints are pending.
+With `npm.cmd run dev` running, open a second PowerShell terminal. The first request returns the current game, scorecard, next prediction window and up to 24 recent deliveries. The second reads everything committed after that snapshot.
+
+```powershell
+$api = 'http://127.0.0.1:3000/api/matches'
+$demo = (Invoke-RestMethod $api).matches | Where-Object id -eq 'demo'
+$demo | Select-Object gameId, innings, runs, wickets, overs, latestSeq
+Start-Sleep -Seconds 6
+(Invoke-RestMethod "$api/demo/balls?since=$($demo.latestSeq)").balls | Select-Object seq, gameId, innings, overs, eventLabel
+```
+
+`GET /api/matches/demo/balls` defaults to sequence zero. Save the last applied sequence for later reads. History continues across games. A cursor at or above the latest sequence returns an empty array.
+
+To verify manual play, create a local admin as described above. In an API client, log in and use the returned token as the Bearer credential for an empty `POST /api/matches/demo/simulate`. A successful response contains the committed `seq`. A fan receives 403. A request within one second of a delivery receives 429. Wait at least one second and retry. The server chooses the outcome and schedules the next automatic delivery.
+
+## Reconnect check
+
+This check needs a compatible WebSocket service you control. The local HTTP API alone cannot run it yet.
 
 ```sh
 node scripts/check-live.mjs http://127.0.0.1:3000
@@ -48,4 +64,4 @@ The check reads the demo score, receives two deliveries and disconnects for seve
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace, storage, authentication, mobile account and status views, scoring engine, generator, simulator, tests and CI. A no-ball single shows why using total runs for strike rotation fails. Codex checked completed runs against a hand-scored over. For persistence, Codex tested a failed insert after sequence allocation and compared resumed play with uninterrupted scoring. A row lock alone would let two workers play successive balls on the same tick, so both check the deadline under that lock.
+Codex implemented the workspace, storage, authentication, mobile account and status views, scoring engine, generator, simulator, match APIs, tests and CI. Codex checked strike rotation against a hand-scored over, tested rollback after sequence allocation and compared resumed play with uninterrupted scoring. A row lock alone would let two workers play successive balls on the same tick, so both check the deadline under that lock. A paused HTTP replay verified that a new commit waits for the next read.
