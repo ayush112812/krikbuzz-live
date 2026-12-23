@@ -83,6 +83,7 @@ export const games = pgTable(
   {
     ...gameKey(),
     roster: jsonb().notNull(),
+    scorecard: jsonb(),
     startSeq: integer('start_seq').notNull(),
     endSeq: integer('end_seq'),
     firstRuns: count('first_runs'),

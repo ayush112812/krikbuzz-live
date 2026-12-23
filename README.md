@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-Sign up as a fan, log in or continue as a guest. The mobile client also checks server health. Run `npm.cmd run test:cricket` to verify 1,000 seeded T20 games locally. Live match play, prediction submission and the hosted demo are pending. AI is disabled.
+The local simulator plays continuous T20 games and saves each delivery in PostgreSQL. The mobile client supports signup, login, guest access and server health checks. The live match screen, prediction submission and hosted demo are pending. AI is disabled.
 
 ## Run locally
 
@@ -22,7 +22,9 @@ The seed creates `demo` and its first game once. Rerunning it preserves existing
 
 Local defaults work without a configuration file or cloud keys. See [.env.example](.env.example) for optional settings. The example passwords are for local development only. Set `DB_PASSWORD` before the first database start if overriding it. PostgreSQL retains its roles on the named volume.
 
-Stop the client and API with Ctrl+C. Run `docker compose --profile test stop` to stop the containers and retain their data. See [testing](TESTING.md) and [architecture](ARCHITECTURE.md).
+`npm.cmd run dev` starts the client, API and a separate simulator. The simulator targets one delivery every 2.5 seconds even with no browsers open. Use `npm.cmd run simulator` to run just the writer after migration and seeding. `npm.cmd run simulator:status` reports the latest committed sequence and delivery time, and exits nonzero if the demo is missing or stalled.
+
+Stop the local processes with Ctrl+C. Restarting resumes from the last commit without filling in missed time. Run `docker compose --profile test stop` to stop the containers and retain their data. See [testing](TESTING.md) and [architecture](ARCHITECTURE.md).
 
 ## Accounts
 
@@ -46,4 +48,4 @@ The check reads the demo score, receives two deliveries and disconnects for seve
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace setup, PostgreSQL schema and seed, authentication, role checks, mobile account and status views, scoring engine, seeded generator, tests and CI. A local migration exposed a password override in the initial pool configuration. Codex separated the connection fields and verified the fix against PostgreSQL. For strike rotation, a no-ball single shows why using total runs fails. Codex checked completed runs against a hand-scored over and compared simulated games with replays resumed from saved state.
+Codex implemented the workspace, storage, authentication, mobile account and status views, scoring engine, generator, simulator, tests and CI. A no-ball single shows why using total runs for strike rotation fails. Codex checked completed runs against a hand-scored over. For persistence, Codex tested a failed insert after sequence allocation and compared resumed play with uninterrupted scoring. A row lock alone would let two workers play successive balls on the same tick, so both check the deadline under that lock.

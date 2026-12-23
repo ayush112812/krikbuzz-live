@@ -1,6 +1,6 @@
 # Local verification
 
-Use Node.js 24 and run `npm.cmd ci` from the repository root. These PowerShell commands exercise the foundation.
+Use Node.js 24 and run `npm.cmd ci` from the repository root. Run the following in PowerShell.
 
 ```powershell
 npm.cmd run lint
@@ -12,6 +12,7 @@ npm.cmd run build
 docker compose --profile test config --quiet
 docker compose --profile test up -d --wait postgres-test redis-test
 npm.cmd run test:integration
+npm.cmd run test:timing
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
 npm.cmd run test:e2e
 ```
@@ -33,9 +34,9 @@ A Windows port reservation blocked the first test database binding. The replacem
 
 At 01:50 IST, a fresh export of the 40 indexed files passed `npm.cmd ci --offline` from a populated npm cache, migration, build and Compose validation. With no environment file, the compiled server and the development proxy both returned HTTP 200 for health and readiness against running local containers. The compiled server closed its listener after its SIGTERM handler ran.
 
-The storage suite verifies the isolated database identity, repeated migrations, concurrent seeds, persistence across connections, rollback, retained history across two games and constraint failures. On 23 December 2026, five storage tests passed locally. Running `db:seed` twice created the demo once and preserved it on the second call. Drizzle detected no further schema changes. A separate empty PostgreSQL 17.9 instance went from zero to seven public tables after two migration runs. Exactly one concurrent seed created the demo and reopening the pool preserved it.
+The storage suite verifies the isolated database identity, repeated migrations, concurrent seeds, persistence across connections, rollback, retained history and constraint failures. Running `db:seed` twice created the demo once and preserved it on the second call. A separate empty PostgreSQL 17.9 instance went from zero to seven public tables after two migration runs. Drizzle detected no outstanding schema changes after adding the archived scorecard.
 
-The authentication suite uses loopback HTTP, random credentials and the isolated database. It races two signups, checks token and role failures on test-only routes, verifies immediate demotion, tests throttling and captures logs for redaction checks. All 12 integration tests passed locally with PostgreSQL and Redis.
+The authentication suite uses loopback HTTP, random credentials and the isolated database. It races two signups, checks token and role failures, verifies immediate demotion, tests throttling and captures logs for redaction checks.
 
 Four browser tests passed in Edge at 360 × 740. They cover keyboard signup, one request during repeated submission, failed and successful login, logout, expiry with the browser clock advanced, guest access, connection errors and the health proxy.
 
@@ -45,4 +46,8 @@ The unit suite includes four generator checks. The separate `test:cricket` batch
 
 On 23 December 2026 at 12:17 IST on the Windows setup above, 1,000 games and 240,136 deliveries passed with zero invariant failures in 5.196 seconds including replays. There were 432 wins by runs, 552 by wickets and 16 ties. The mean first innings was 169.93 runs. These figures describe this seed range. The tests set no thresholds for the distribution.
 
-Deployed performance and match replay remain unverified.
+## Simulator checks
+
+Each writer fixture creates its own schema inside the verified test database and removes only that schema on close. Three simultaneous workers targeting one deadline committed one ball. Injected constraints rejected a ball after counter allocation and a summary after the innings-ending ball. Both transactions rolled back and retries kept the sequence contiguous. A fresh connection resumed a free hit after reseeding without changing the outcome.
+
+On 23 December 2026 at 12:36 IST, `test:timing` ran the regular 2,500 ms loop on local PostgreSQL. It sampled a monotonic clock after each commit and checked the stored sequence. The 31 deliveries yielded 30 intervals with a minimum of 2,401.8 ms, median of 2,496.2 ms, nearest-rank p95 of 2,525.8 ms and maximum of 2,608.2 ms. None exceeded 3,000 ms. Suspension and outages can interrupt the cadence. WebSocket delivery latency and deployment remain unverified.

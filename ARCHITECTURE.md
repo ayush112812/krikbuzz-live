@@ -5,6 +5,7 @@ React → Vite /api proxy → Fastify
                             ├─ POST /api/auth/signup and /api/auth/login → PostgreSQL
                             ├─ GET /api/health → process status
                             └─ GET /api/ready  → PostgreSQL + Redis
+Simulator → delivery writer → PostgreSQL
 ```
 
 The client and API share a strict health response contract. The phone view reports the last check and lets the user retry. Vite serves the client on loopback and proxies relative API requests. No provider configuration enters the client.
@@ -17,15 +18,25 @@ PostgreSQL is the durable store. Redis is replaceable. Compose binds development
 
 Drizzle runs versioned SQL explicitly. Generate changes with `npm run db:generate` and review the SQL before migrating. A deferred foreign key in the migration lets the seed insert a match and its current game in one transaction. Only the transaction creating the match can seed the roster. Startup never replaces data.
 
-`matches` owns the stable public ID, current scorecard, scheduling state and integer `latest_seq`. Each `games` row is keyed by match and game number. The future delivery writer must lock the match and increment its counter in the same transaction as the ball insert. A failed write then rolls back the counter. The primary key on `balls(match_id, seq)` orders replay across games without a separate sequence generator. Public counters use PostgreSQL integers that serialize as JSON numbers.
+`matches` owns the stable public ID, current scorecard, scheduling state and integer `latest_seq`. Each `games` row is keyed by match and game number. The primary key on `balls(match_id, seq)` orders replay across games. A PostgreSQL integer fits exactly in a JSON number.
 
-Each ball records physical runs independently of bat runs and extras. Game and over indexes support statistics pinned to a game and sequence. Partial indexes cover unpublished balls, pending commentary, processing leases, unsettled picks and scored picks. Delivery writing, replay and workers are pending.
+Each ball records physical runs independently of bat runs and extras. Game and over indexes support statistics pinned to a game and sequence. Partial indexes cover unpublished balls, pending commentary, processing leases, unsettled picks and scored picks. Publication and commentary workers are pending.
 
 `users` enforces normalized unique emails and fan/admin roles. Predictions reference a user and game and allow one bucket per user, game, innings and over. Chat references the same owners. Each innings summary references a game and the final delivery in its match.
 
+## Delivery transactions and recovery
+
+`advanceMatch` locks one match with `FOR UPDATE` and reads its current game and PostgreSQL clock after acquiring the lock. It validates the checkpoint, generates one outcome and applies the reducer. The match update increments `latest_seq` with `RETURNING`. The ball, new checkpoint, game totals, schedule and any end-of-innings records commit together. A failure rolls the counter back too. The transaction makes no external calls. Every committed ball starts unpublished with commentary pending.
+
+The versioned checkpoint in `matches.scorecard` holds the active game and generator. The initial seed is chosen once on creation. Only the exact old unplayed seed at sequence zero uses the original game's creation time to initialize its first random stream. The writer checks the roster, card totals, active players, target, game range and generator draw count before continuing. Invalid state stops progression and raises a redacted diagnostic. Reseeding never repairs or replaces existing state.
+
+The final delivery keeps its own game, innings, participants and score. Each completed innings adds a single pending summary with its final sequence. The nullable `games.scorecard` column preserves the completed cards after the match advances. A finished game also records its result and end sequence. The same transaction prepares the next game with an incremented seed and start sequence, leaving its first delivery for the next tick.
+
+The dedicated simulator awaits each attempt before scheduling another. An automatic attempt must be due under the lock, so a competing process sees the new deadline. Up to 500 ms of lateness keeps the original 2,500 ms cadence. A longer interruption schedules from the resumed delivery without catch-up. Manual play requires at least one second since any ball and moves the deadline to 2,500 ms after the new ball. The loop subtracts elapsed work, retries failures with backoff from 250 to 2,500 ms and drains in-flight work on shutdown. The separate status check reads committed progress against the database clock. A missing delivery or a gap over three seconds flags a stall.
+
 ## T20 scoring
 
-`startGame` uses the seeded Coast and Hills XIs. Names identify players within these fixed rosters. Coast bats first. Five bowlers rotate in order, so each can bowl at most four overs and never two in a row. `playDelivery` checks the requested innings and validates one outcome. It returns a new game, the delivery with its original participants and post-ball score, and separate over and innings end flags. Its delivery number counts attempts within an innings, including extras. Only the future database writer assigns a public sequence.
+`startGame` uses the seeded Coast and Hills XIs. Names identify players within these fixed rosters. Coast bats first. Five bowlers rotate in order, so each can bowl at most four overs and never two in a row. `playDelivery` checks the requested innings and validates one outcome. It returns a new game, the delivery with its original participants and post-ball score, and separate over and innings end flags. Its delivery number counts attempts within an innings, including extras. Only the database writer assigns a public sequence.
 
 Completed runs change ends on odd counts. A penalty or boundary allowance leaves the ends alone. The sixth legal ball switches ends after any replacement batter arrives. No-balls count as [balls faced](https://nswcusa.cricketnsw.com.au/app/uploads/2020/05/Scorers-Manual-130922-w-sheets.pdf#page=47), wides do not, and neither advances the over. Bowling figures count wide and no-ball deliveries while the extras breakdown counts runs. Byes and leg byes can leave a maiden intact. The scorecard derives overs, rates, batting status and the current partnership from integer counters and falls of wickets.
 

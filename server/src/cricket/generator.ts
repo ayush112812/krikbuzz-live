@@ -8,9 +8,16 @@ export function seedGenerator(seed: number): GeneratorState {
   return { word: seed, consecutiveIllegal: 0 }
 }
 
+const increment = 0x6d2b79f5
+
+// Each generated delivery consumes two draws. Verify a saved word without replaying the game.
+export function matchesDrawCount(word: number, seed: number, deliveries: number) {
+  return word === (seed + Math.imul(deliveries * 2, increment)) >>> 0
+}
+
 // Mulberry32, with the entire unsigned 32-bit state passed explicitly.
 function draw(word: number) {
-  const next = (word + 0x6d2b79f5) >>> 0
+  const next = (word + increment) >>> 0
   let value = Math.imul(next ^ (next >>> 15), next | 1)
   value ^= value + Math.imul(value ^ (value >>> 7), value | 61)
   return { word: next, fraction: ((value ^ (value >>> 14)) >>> 0) / 2 ** 32 }
