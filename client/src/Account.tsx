@@ -100,7 +100,7 @@ export function Account() {
     }
   }
   return (
-    <section className="px-6 py-7 sm:px-9 sm:py-8" aria-labelledby="account-title">
+    <section className="px-5 pb-6 sm:px-9 sm:pb-8" aria-labelledby="account-title">
       <h2
         className="text-[1.65rem] leading-tight font-bold tracking-tight [overflow-wrap:anywhere]"
         ref={title}
@@ -128,7 +128,7 @@ export function Account() {
       ) : mode === 'guest' ? (
         <>
           <p className="my-5 text-slate-600">
-            You’re browsing as a guest. Live matches aren’t available yet.
+            You’re browsing as a guest. You can follow every delivery without signing in.
           </p>
           <button className="primary" onClick={() => change('login')}>
             Log in

@@ -1,4 +1,5 @@
-import { expect, test } from '@playwright/test'
+import { expect } from '@playwright/test'
+import { test } from '../browser-server.js'
 
 test('a phone can retry a failed check with the keyboard and reach the real API', async ({
   page,
@@ -16,13 +17,17 @@ test('a phone can retry a failed check with the keyboard and reach the real API'
     { times: 1 },
   )
   await page.goto('/')
-  const status = page.getByRole('status')
+  await page.getByRole('button', { name: 'Account', exact: true }).click()
+  await page.getByText('Server diagnostics').click()
+  const status = page.getByRole('dialog').getByRole('status')
   await expect(status).toContainText('Checking server')
   await expect(page.getByRole('button', { name: 'Checking…' })).toBeDisabled()
   release()
   await expect(status).toContainText('Server unavailable')
   await page.keyboard.press('Tab')
-  await expect(page.getByRole('button', { name: 'Retry' })).toBeFocused()
+  await expect(
+    page.getByRole('dialog').getByRole('button', { name: 'Retry', exact: true }),
+  ).toBeFocused()
   await page.keyboard.press('Enter')
   await expect(status).toContainText('Server online')
   await expect(page.getByRole('button', { name: 'Check again' })).toBeEnabled()
@@ -34,5 +39,7 @@ test('a 200 with the wrong body is not healthy', async ({ page }) => {
     route.fulfill({ json: { status: 'ok', extra: true } }),
   )
   await page.goto('/')
-  await expect(page.getByRole('status')).toContainText('Server unavailable')
+  await page.getByRole('button', { name: 'Account', exact: true }).click()
+  await page.getByText('Server diagnostics').click()
+  await expect(page.getByRole('dialog').getByRole('status')).toContainText('Server unavailable')
 })

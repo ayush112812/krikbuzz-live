@@ -1,0 +1,267 @@
+import { expect, type Page } from '@playwright/test'
+import { test } from '../browser-server.js'
+
+function feed(page: Page) {
+  return page.getByRole('list', { name: 'Recent deliveries' }).getByRole('listitem')
+}
+
+function status(page: Page) {
+  return page.getByRole('status', { name: 'Match connection' })
+}
+
+async function sequence(page: Page, end: number, size = Math.min(end, 24)) {
+  const list = feed(page)
+  await expect(list.first()).toHaveAttribute('value', String(end))
+  await expect(list).toHaveCount(size)
+  expect(
+    await list.evaluateAll((rows) => rows.map((row) => Number(row.getAttribute('value')))),
+  ).toEqual(Array.from({ length: size }, (_, index) => end - index))
+}
+
+function watchSockets(page: Page) {
+  const cursors: number[] = []
+  const events: number[] = []
+  let active = 0
+  let peak = 0
+  page.on('websocket', (ws) => {
+    const url = new URL(ws.url())
+    if (url.pathname !== '/ws') return
+    cursors.push(Number(url.searchParams.get('since')))
+    peak = Math.max(peak, ++active)
+    ws.on('close', () => active--)
+    ws.on('framereceived', ({ payload }) => {
+      const message = JSON.parse(payload.toString())
+      if (message.type === 'ball') events.push(message.seq)
+    })
+  })
+  return { cursors, events, active: () => active, peak: () => peak }
+}
+
+test('a guest catches a commit between the HTTP snapshot and WebSocket, then follows play', async ({
+  page,
+  play,
+}) => {
+  const sockets = watchSockets(page)
+  await play(5)
+  await page.route('**/api/matches', async (route) => {
+    const response = await route.fetch()
+    expect((await response.json()).matches[0].latestSeq).toBe(5)
+    await play()
+    await route.fulfill({ response })
+  })
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  await expect(page.getByRole('heading', { name: 'Coast vs Hills' })).toBeVisible()
+  const score = page.getByRole('region', { name: 'Score' })
+  await expect(score).toContainText('4/0')
+  await expect(score).toContainText('1.0 ov')
+  await sequence(page, 6)
+  await page.getByRole('button', { name: 'Account' }).focus()
+  await play()
+  await expect(page.getByRole('button', { name: 'Account' })).toBeFocused()
+  await sequence(page, 7)
+  await expect(score).toContainText('8/0')
+  await expect(score).toContainText('1.1 ov')
+  await expect(feed(page).first()).toContainText('Four')
+  await expect(page.getByRole('list', { name: 'This over' })).toHaveText('4')
+  await play()
+  await expect(feed(page).first()).toContainText('Six')
+  await expect(page.getByRole('table', { name: 'Batting' })).toContainText('A. Rao')
+  await play(4)
+  await expect(feed(page).first()).toContainText('leg bye')
+  expect(sockets.cursors).toEqual([5])
+  expect(sockets.events).toEqual([6, 7, 8, 9, 10, 11, 12])
+  expect(sockets.peak()).toBe(1)
+})
+
+test('offline keeps the score and catches up across the end of the game', async ({
+  page,
+  context,
+  play,
+}) => {
+  test.setTimeout(90_000)
+  const sockets = watchSockets(page)
+  await play(125)
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  const score = page.getByRole('region', { name: 'Score' })
+  await expect(score).toContainText('Coast')
+  await play()
+  await expect(score).toContainText('Hills')
+  await expect(score).toContainText('Target 159')
+  await expect(score).toContainText('0/0')
+  await expect(feed(page).first()).toContainText('158/5')
+  await play(2)
+  await expect(feed(page).first()).toContainText('Wicket')
+  await expect(score).toContainText('1/1')
+  await play(119)
+  await sequence(page, 247)
+  const before = await score.innerText()
+  await context.setOffline(true)
+  await expect(status(page)).toHaveText('Offline')
+  await expect.poll(sockets.active).toBe(0)
+  await play(5)
+  expect(await score.innerText()).toBe(before)
+  await context.setOffline(false)
+  await expect(status(page)).toHaveText('Live')
+  await sequence(page, 252, 2)
+  await expect(page.getByText('T20 · Game 2')).toBeVisible()
+  await expect(page.getByRole('region', { name: 'Previous result' })).toContainText(
+    'Coast won by 7 runs',
+  )
+  await expect(page.getByRole('region', { name: 'Previous result' })).toContainText('151/7')
+  await expect(score).toContainText('Coast')
+  await expect(score).not.toContainText('Target')
+  await play()
+  await sequence(page, 253, 3)
+  expect(sockets.cursors).toEqual([125, 247])
+  expect(sockets.events).toEqual(Array.from({ length: 128 }, (_, i) => i + 126))
+  expect(sockets.peak()).toBe(1)
+})
+
+for (const [seed, last, result, finalScore] of [
+  [53, 101, 'Hills won by 10 wickets', '76/0'],
+  [69, 239, 'Tie', '183/10'],
+] as const) {
+  test.describe(result, () => {
+    test.use({ seed })
+    test('keeps the final score separate from the next game', async ({ page, play }) => {
+      test.setTimeout(90_000)
+      await play(last - 1)
+      await page.goto('/')
+      await expect(status(page)).toHaveText('Live')
+      const score = page.getByRole('region', { name: 'Score' })
+      await expect(score).toContainText('Target')
+      await play()
+      const previous = page.getByRole('region', { name: 'Previous result' })
+      await expect(previous).toContainText(result)
+      await expect(previous).toContainText(finalScore)
+      await expect(score).toContainText('0/0')
+      await expect(score).not.toContainText('Target')
+      await expect(page.getByText('Waiting for the first delivery of game 2.')).toBeVisible()
+      await play()
+      await sequence(page, last + 1, 1)
+      await expect(previous).toContainText(finalScore)
+    })
+  })
+}
+
+test('the scoreboard reflows and scrolling holds a stable reading window', async ({
+  page,
+  play,
+}) => {
+  test.setTimeout(90_000)
+  const errors: string[] = []
+  page.on('pageerror', (error) => errors.push(error.name))
+  page.on('console', (entry) => {
+    if (entry.type() === 'error') errors.push('Console error')
+  })
+  await play(162)
+  await page.emulateMedia({ reducedMotion: 'reduce' })
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  await sequence(page, 162)
+  for (const [width, height, label] of [
+    [320, 700, 'narrow'],
+    [360, 740, 'phone'],
+    [390, 844, 'mobile'],
+    [768, 1024, 'tablet'],
+    [1366, 900, 'desktop'],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await expect(page.getByRole('button', { name: 'Account' })).toBeVisible()
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
+      width,
+    )
+    expect(
+      await page
+        .locator('td, th, .delivery, .match-heading, .over-row, .score-box, header, .figures')
+        .evaluateAll((items) => items.every((item) => item.scrollWidth <= item.clientWidth + 1)),
+    ).toBe(true)
+    await page.screenshot({ path: '.cache/live-' + label + '.png' })
+  }
+  const list = page.getByRole('list', { name: 'Recent deliveries' })
+  await list.focus()
+  await page.keyboard.press('PageDown')
+  await expect(page.getByText('Feed paused', { exact: false })).toBeVisible()
+  await play(2)
+  await expect(page.getByText('2 new', { exact: false })).toBeVisible()
+  await sequence(page, 162)
+  await page.getByRole('button', { name: 'Show latest' }).click()
+  await sequence(page, 164)
+  expect(errors).toEqual([])
+})
+
+test('duplicates are ignored and a gap recovers from the last applied ball', async ({
+  page,
+  play,
+}) => {
+  const cursors: number[] = []
+  let resume!: () => void
+  const paused = new Promise<void>((resolve) => {
+    resume = resolve
+  })
+  await page.routeWebSocket(/\/ws\?/, async (socket) => {
+    const since = Number(new URL(socket.url()).searchParams.get('since'))
+    cursors.push(since)
+    if (since === 2) await paused
+    const server = socket.connectToServer()
+    server.onMessage((frame) => {
+      const { seq } = JSON.parse(frame.toString())
+      if (since === 1 && seq === 3) return
+      socket.send(frame)
+      if (seq === 2) socket.send(frame)
+    })
+  })
+  await play()
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  await play(3)
+  try {
+    await expect(status(page)).toHaveText('Reconnecting')
+    await sequence(page, 2)
+  } finally {
+    resume()
+  }
+  await sequence(page, 4)
+  await expect(status(page)).toHaveText('Live')
+  expect(cursors).toEqual([1, 2])
+})
+
+test('the server can reject an impossible cursor and require a new snapshot', async ({
+  page,
+  play,
+}) => {
+  const sockets = watchSockets(page)
+  await play(3)
+  await page.route(
+    '**/api/matches',
+    async (route) => {
+      const response = await route.fetch()
+      const json = await response.json()
+      json.matches[0].latestSeq = 100
+      await route.fulfill({ response, json })
+    },
+    { times: 1 },
+  )
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  expect(sockets.cursors).toEqual([100, 3])
+  await play()
+  await sequence(page, 4)
+})
+
+test('a stale snapshot stays marked delayed until play resumes', async ({ page, play }) => {
+  await play(2)
+  await page.route('**/api/matches', async (route) => {
+    const response = await route.fetch()
+    const json = await response.json()
+    json.matches[0].lastBallAt = new Date(0).toISOString()
+    await route.fulfill({ response, json })
+  })
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Delayed')
+  await play()
+  await expect(status(page)).toHaveText('Live')
+  await sequence(page, 3)
+})

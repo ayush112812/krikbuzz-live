@@ -6,7 +6,8 @@ import tailwindcss from '@tailwindcss/vite'
 export default defineConfig(({ mode }) => {
   const { PORT = '3000' } = loadEnv(mode, process.cwd(), 'PORT')
   if (!/^[1-9]\d{0,4}$/.test(PORT) || Number(PORT) > 65535) throw new Error('Invalid PORT')
-  const proxy = { '/api': { target: 'http://127.0.0.1:' + PORT } }
+  const target = 'http://127.0.0.1:' + PORT
+  const proxy = { '/api': { target }, '/ws': { target, ws: true } }
   return {
     plugins: [react(), tailwindcss()],
     server: {

@@ -1,10 +1,10 @@
 # Krikbuzz Live
 
-Krikbuzz Live is a mobile cricket match centre for following a simulated T20 game. A returning fan should be able to pick up at the last delivery they saw, including when the game ended while they were offline.
+Krikbuzz Live is a mobile cricket match centre for following a simulated T20 game. If the connection drops, the open page keeps the score and catches up from the last delivery, even across games.
 
 ## Project status
 
-The local simulator plays continuous T20 games. Guests can read the scorecard and full delivery history over HTTP and follow new deliveries over WebSocket. The mobile client supports signup, login, guest access and server health checks. The live match screen, prediction submission and hosted demo are pending. AI is disabled.
+The local simulator plays continuous T20 games. Guests can follow a live scorecard and ball-by-ball feed without signing in. The full delivery history is available over HTTP. Prediction submission, chat, AI features, offline reload and the hosted demo are pending.
 
 ## Run locally
 
@@ -18,7 +18,7 @@ npm.cmd run db:seed
 npm.cmd run dev
 ```
 
-The seed creates `demo` and its first game once. Rerunning it preserves existing state. Open [the client](http://127.0.0.1:5173) and choose **Sign up**. Logging out, reloading the page or reaching the 30-minute expiry clears the browser session. [Health](http://127.0.0.1:3000/api/health) checks the API. [Readiness](http://127.0.0.1:3000/api/ready) also checks PostgreSQL and Redis.
+The seed creates `demo` and its first game once. Rerunning it preserves existing state. Open [the match](http://127.0.0.1:5173). **Pause feed** holds the list while the score keeps updating. **Show latest** returns to the newest ball. Open **Account** to sign up, log in or check **Server diagnostics**. Logging out, reloading the page or reaching the 30-minute expiry clears the browser session. [Health](http://127.0.0.1:3000/api/health) checks the API. [Readiness](http://127.0.0.1:3000/api/ready) also checks PostgreSQL and Redis.
 
 Local defaults work without a configuration file or cloud keys. See [.env.example](.env.example) for optional settings. The example passwords are for local development only. Set `DB_PASSWORD` before the first database start if overriding it. PostgreSQL retains its roles on the named volume.
 
@@ -64,4 +64,4 @@ The check reads the demo score, receives two deliveries and disconnects for seve
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace, storage, authentication, mobile account and status views, scoring engine, generator, simulator, match APIs, WebSocket transport, tests and CI. Codex checked strike rotation against a hand-scored over, tested rollback after sequence allocation and compared resumed play with uninterrupted scoring. A row lock alone would let two workers play successive balls on the same tick, so both check the deadline under that lock. A paused HTTP replay verified that a new commit waits for the next read. Pausing a WebSocket replay while two deliveries committed verified that both arrived in order before live mode.
+Codex implemented the workspace, storage, authentication, mobile scoreboard, reconnect handling, account and status views, scoring engine, generator, simulator, match APIs, WebSocket transport, tests and CI. Codex checked strike rotation against a hand-scored over, tested rollback after sequence allocation and compared resumed play with uninterrupted scoring. A row lock alone would let two workers play successive balls on the same tick, so both check the deadline under that lock. A paused HTTP replay verified that a new commit waits for the next read. Pausing a WebSocket replay while two deliveries committed verified that both arrived in order before live mode. A browser test caught duplicate snapshot requests during React Strict Mode startup. Codex deferred the initial fetch until the active mount was known.

@@ -1,11 +1,6 @@
 export function Ground() {
   return (
-    <svg
-      aria-hidden="true"
-      className="absolute inset-x-0 bottom-0 w-full"
-      viewBox="0 0 440 145"
-      fill="none"
-    >
+    <svg aria-hidden="true" className="ground" viewBox="0 0 440 145" fill="none">
       <defs>
         <pattern id="seats" width="8" height="6" patternUnits="userSpaceOnUse">
           <circle cx="2" cy="2" r="1" fill="#9ad0a2" opacity=".45" />

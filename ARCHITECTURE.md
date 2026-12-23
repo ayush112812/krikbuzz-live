@@ -74,6 +74,14 @@ A socket gets 512 KiB of queued data by default. A replay can wait up to two sec
 
 Logs report active sockets, close codes, listener changes, periodic committed and dispatched cursors, lag, retries and slow readers. An API restart loses only local cursors. Reconnecting clients supply their own cursors and a new dispatcher starts at its first captured watermark. Simulation continues with no subscribers.
 
+### Browser state
+
+The guest screen reads a single coherent snapshot, selects `demo` and subscribes from its `latestSeq` over the same origin (`ws` on HTTP and `wss` on HTTPS). Any commit after that snapshot belongs to the socket's replay or live stream. Zustand stores the score and applied sequence together in memory. The browser validates each ball, skips duplicates and accepts only the next sequence for the expected game and innings. It replaces the active score from `after` without doing cricket arithmetic. It keeps 24 recent balls for the current game and holds the previous result separately.
+
+Each connection attempt has its own generation so old responses, timers and callbacks cannot replace newer state. On loss or a gap, the last good score stays visible. Retries start at 300–500 ms with jitter and double up to a ten-second cap. The browser tries again even if the offline hint persists. Only a future-cursor rejection triggers a fresh snapshot. The ready marker must agree with the applied cursor. After ten seconds without play, a new handshake alone cannot restore live status. A page reload starts with a new snapshot. Offline reload is still pending.
+
+Scrolling back or pausing holds the reading window while the live cursor continues. Only connection changes and selected live events such as wickets and over completions get polite announcements. Replay stays quiet.
+
 ### Distributed transport boundary
 
 `published_at` stays null. Neither PostgreSQL notification nor a local socket write acknowledges distributed publication. A future ordered publisher can read pending rows, publish via Redis and mark success in order. Each API can feed those hints to the same dispatcher and keep PostgreSQL reconciliation for duplicates and loss. Distributed fan-out and Redis replay caching remain pending.
