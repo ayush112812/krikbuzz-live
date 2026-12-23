@@ -2,6 +2,21 @@ import { randomBytes, randomUUID } from 'node:crypto'
 import { expect, test } from '@playwright/test'
 import { testPool } from '../fixture.js'
 
+test('a delayed frame cannot take focus back after tabbing into signup', async ({ page }) => {
+  const start = Date.now()
+  await page.clock.install({ time: start })
+  await page.goto('/')
+  await page.clock.pauseAt(start + 60000)
+  await page.getByRole('button', { name: 'Sign up', exact: true }).click()
+  await expect(page.getByRole('heading', { name: 'Create your account' })).toBeFocused()
+  await page.getByLabel('Display name').fill('Test Fan')
+  await page.keyboard.press('Tab')
+  const email = page.getByLabel('Email address')
+  await expect(email).toBeFocused()
+  await page.clock.runFor(32)
+  await expect(email).toBeFocused()
+})
+
 test('mobile signup, keyboard login, logout and expiry use the isolated API', async ({ page }) => {
   const email = randomUUID() + '@example.com'
   const password = randomBytes(20).toString('hex')

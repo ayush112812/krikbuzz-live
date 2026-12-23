@@ -39,7 +39,7 @@ The storage suite verifies the isolated database identity, repeated migrations, 
 
 The authentication suite uses loopback HTTP, random credentials and the isolated database. It races two signups, checks token and role failures, verifies immediate demotion, tests throttling and captures logs for redaction checks.
 
-Four browser tests passed in Edge at 360 × 740. They cover keyboard signup, one request during repeated submission, failed and successful login, logout, expiry with the browser clock advanced, guest access, connection errors and the health proxy.
+Browser tests at 360 × 740 cover keyboard signup, repeated submission, failed and successful login, logout, expiry, guest access, connection errors and the health proxy. Hosted Chromium at `54e5b12` caught a focus race that the first Edge run missed. With the browser clock paused, Tab focused the email field, then advancing 32 ms let a queued animation frame steal focus. The account view now focuses the heading during layout. The regression test checks heading focus and verifies that the email field keeps focus across the delayed frame.
 
 The 72 scoring and prediction cases at `435cb0e` passed locally on 23 December 2026. The eight-delivery example produced 11/0 in 1.0 overs at 11.00 runs per over. A. Rao scored 4 off 4 and faced next, P. Das scored 5 off 3 and extras added 2. The tests also cover free hits, run-outs at both ends, a maiden with byes, final-ball wickets, tied scores, winning penalties and all nine bucket pairs.
 

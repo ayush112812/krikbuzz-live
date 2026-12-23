@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState, type FormEvent } from 'react'
 import { decodeJwt } from 'jose'
 import { authResponse, loginRequest, signupRequest, type Session } from '@krikbuzz/shared'
 
@@ -18,13 +18,20 @@ export function Account() {
   const submitting = useRef(false)
   const title = useRef<HTMLHeadingElement>(null)
   const signup = mode === 'signup'
+  const view = session ? 'account' : mode
+  const previousView = useRef(view)
+
+  useLayoutEffect(() => {
+    // Focus before the next keystroke can move into the new form. Leave initial focus alone.
+    if (view !== previousView.current) title.current?.focus()
+    previousView.current = view
+  }, [view])
 
   function change(next: typeof mode, message = '') {
     setMode(next)
     setVisible(false)
     setSession(null)
     setNotice(message)
-    requestAnimationFrame(() => title.current?.focus())
   }
 
   useEffect(() => {
@@ -85,7 +92,6 @@ export function Account() {
       }
       setSession({ ...data, expires: exp * 1000 })
       setVisible(false)
-      requestAnimationFrame(() => title.current?.focus())
     } catch {
       setNotice('Could not connect to the account service. Try again.')
     } finally {
