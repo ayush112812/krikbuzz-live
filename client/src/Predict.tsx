@@ -27,6 +27,20 @@ function position(pick: Prediction) {
   return 'Innings ' + pick.innings + ' · Over ' + pick.over
 }
 
+// Picks are immutable and settlement is final. A POST doesn't advance the
+// ball cursor, so even a GET with the same watermark can predate that pick.
+// Scoreboard remounts this view on an account or game change.
+function mergePicks(known: Prediction[] = [], incoming: Prediction[] = []) {
+  const picks = new Map<string, Prediction>()
+  for (const pick of [...known, ...incoming]) {
+    const key = [pick.gameId, pick.innings, pick.over].join('-')
+    if (!picks.has(key) || pick.status !== 'pending') picks.set(key, pick)
+  }
+  return [...picks.values()]
+    .sort((a, b) => b.gameId - a.gameId || b.innings - a.innings || b.over - a.over)
+    .slice(0, 4)
+}
+
 function Standings({ board, userId }: { board: Leaderboard; userId: string | undefined }) {
   const mine = board.leaderboard.find((row) => row.userId === userId)
   return (
@@ -137,11 +151,12 @@ export function Predict({
   const token = session?.token
   const enabled = connected && !!board && !error && !loading && !pending
   // A zero-point result or a void may leave the public ranks unchanged.
-  const needsResult = picks.some(
+  const ended = picks.find(
     (p) =>
       p.status === 'pending' &&
       (p.innings < score.innings || (p.innings === score.innings && p.over < score.currentOver)),
   )
+  const needsResult = ended && position(ended)
   const largeBoard = event?.leaderboard === null ? event.through : 0
   useEffect(() => {
     if (needsResult) refresh((n) => n + 1)
@@ -165,7 +180,13 @@ export function Predict({
         if (!response.ok) throw new Error()
         const next = leaderboardResponse.parse(await response.json())
         if (next.gameId !== gameId) throw new Error()
-        if (!controller.signal.aborted) setBoard(next)
+        if (!controller.signal.aborted) {
+          setBoard((previous) =>
+            token
+              ? { ...next, predictions: mergePicks(previous?.predictions, next.predictions) }
+              : next,
+          )
+        }
       } catch {
         if (!controller.signal.aborted) setError(true)
       } finally {
@@ -219,7 +240,7 @@ export function Predict({
           (previous) =>
             previous && {
               ...previous,
-              predictions: [saved, ...(previous.predictions ?? [])].slice(0, 4),
+              predictions: mergePicks(previous.predictions, [saved]),
             },
         )
         confirmed = true

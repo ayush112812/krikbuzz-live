@@ -81,3 +81,5 @@ For the two-process checks, run `npm.cmd run test:integration` with the test con
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
 Codex implemented the workspace, storage, authentication, mobile scoreboard, cricket engine, simulator, APIs, WebSockets, Redis publisher, prediction and leaderboard views, tests and CI. Codex checked strike rotation against a hand-scored over and compared resumed play with uninterrupted scoring. Tests for corrupted cached scores led to checking immutable facts against PostgreSQL. Prediction races use actual PostgreSQL lock waiters to verify both possible orderings.
+
+Codex traced delivery delays during prediction bursts and reproduced a stale leaderboard response that could erase an accepted pick. The regression test holds the response until after confirmation and checks that the pick stays locked.

@@ -205,3 +205,145 @@ test('locks over twenty and reopens with the next innings', async ({ page, play 
   await expect(page.getByRole('heading', { name: 'Runs in over 1?' })).toBeVisible()
   await expect(page.getByText('Game 1 · Innings 2 · Hills')).toBeVisible()
 })
+
+function gate() {
+  let resolve!: () => void
+  const promise = new Promise<void>((done) => (resolve = done))
+  return { promise, resolve }
+}
+
+async function choose(page: Page, index: number) {
+  await page.locator('.bucket').nth(index).click()
+  await button(page, 'Confirm prediction').click()
+}
+
+test('an older settlement read cannot erase a later successful pick at the same delivery', async ({
+  page,
+  play,
+}) => {
+  await enter(page)
+  await choose(page, 2)
+  await expect(page.getByText(/11\+ runs locked in/)).toBeVisible()
+  await play()
+  await expect(page.getByRole('heading', { name: 'Runs in over 2?' })).toBeVisible()
+  const submit = gate()
+  const captured = gate()
+  const refresh = gate()
+  await page.route('**/predictions', async (route) => {
+    await submit.promise
+    await route.continue()
+  })
+  await page.route(
+    '**/leaderboard',
+    async (route) => {
+      const response = await route.fetch()
+      expect((await response.json()).through).toBe(6)
+      captured.resolve()
+      await refresh.promise
+      await route.fulfill({ response })
+    },
+    { times: 1 },
+  )
+  await choose(page, 1)
+  await expect(button(page, 'Submitting…')).toBeDisabled()
+  await play(5)
+  await captured.promise
+  submit.resolve()
+  await expect(page.getByText(/6-10 runs locked in/)).toBeVisible()
+  refresh.resolve()
+  await expect(page.getByText('+0 pts')).toBeVisible()
+  await expect(page.getByText('You · Rank 1 · 0 pts')).toBeVisible()
+  await expect(page.getByText(/6-10 runs locked in/)).toBeVisible()
+  await expect(button(page, 'Confirm prediction')).toHaveCount(0)
+  await expect(page.getByRole('radio').nth(1)).toBeDisabled()
+})
+
+test('a late confirmation cannot undo the settlement received after reconnect', async ({
+  page,
+  play,
+  context,
+}) => {
+  await enter(page)
+  const saved = gate()
+  const release = gate()
+  await page.route('**/predictions', async (route) => {
+    const response = await route.fetch()
+    expect(response.status()).toBe(201)
+    saved.resolve()
+    await release.promise
+    await route.fulfill({ response })
+  })
+  await choose(page, 0)
+  await saved.promise
+  await context.setOffline(true)
+  await expect(page.getByText(/Updates paused/)).toBeVisible()
+  await play(6)
+  await context.setOffline(false)
+  await expect(page.getByText('+10 pts')).toBeVisible()
+  // Don't let an unnecessary third read hide a regression to pending.
+  await page.route('**/leaderboard', (route) => route.fulfill({ status: 503 }))
+  release.resolve()
+  await expect(button(page, 'Confirm prediction')).toBeVisible()
+  await expect(page.getByText(/runs locked in/)).toHaveCount(0)
+  await expect(page.getByText('+10 pts')).toBeVisible()
+  await expect(page.getByRole('heading', { name: 'Runs in over 2?' })).toBeVisible()
+  await expect(button(page, 'Confirm prediction')).toBeDisabled()
+})
+
+test('changing accounts discards pending private responses', async ({ page }) => {
+  await enter(page)
+  const saved = gate()
+  const release = gate()
+  await page.route(
+    '**/predictions',
+    async (route) => {
+      const response = await route.fetch()
+      expect(response.status()).toBe(201)
+      saved.resolve()
+      await release.promise
+      await route.fulfill({ response })
+    },
+    { times: 1 },
+  )
+  await choose(page, 0)
+  await saved.promise
+  await button(page, 'Account').click()
+  await button(page, 'Log out').click()
+  await button(page, 'Sign up').click()
+  await page.getByLabel('Display name').fill('Asha')
+  await page.getByLabel('Email address').fill(randomUUID() + '@example.com')
+  await page.getByLabel('Password', { exact: true }).fill(randomUUID())
+  await button(page, 'Create account').click()
+  await expect(page.getByRole('heading', { name: 'Welcome, Asha' })).toBeVisible()
+  await page.keyboard.press('Escape')
+  release.resolve()
+  await choose(page, 2)
+  await expect(page.getByText(/11\+ runs locked in/)).toBeVisible()
+  await expect(page.getByText(/0-5 runs locked in/)).toHaveCount(0)
+})
+
+test.describe('short chase', () => {
+  test.use({ seed: 53 })
+  test('shows the final result and void pick without reopening the old game', async ({
+    page,
+    play,
+  }) => {
+    await play(99)
+    await enter(page)
+    await choose(page, 1)
+    await expect(page.getByText(/6-10 runs locked in/)).toBeVisible()
+    await play()
+    await expect(page.getByRole('heading', { name: 'Runs in over 8?' })).toBeVisible()
+    await choose(page, 0)
+    await expect(page.getByText(/0-5 runs locked in/)).toBeVisible()
+    await play()
+    await expect(page.getByText('You picked 6-10 · 7 runs scored')).toBeVisible()
+    await expect(page.getByText('+10 pts')).toBeVisible()
+    await expect(
+      page.getByText(/Game 1 · Innings 2 · Over 8 never started. Pick void./),
+    ).toBeVisible()
+    await expect(page.getByRole('heading', { name: 'Runs in over 1?' })).toBeVisible()
+    await expect(page.getByText('You · Unranked')).toBeVisible()
+    await expect(page.getByRole('radio').first()).not.toBeChecked()
+  })
+})
