@@ -142,6 +142,8 @@ After inserting the last delivery of an over or innings, the writer sums `total_
 
 One PostgreSQL statement reads the current game, its watermark and scored totals. Equal totals share a rank (1, 1, 3), with UUID ordering within each tie. Optional personal receipts use that same snapshot. Only public rows go over the socket.
 
+Live and Predict share the score and socket. The browser binds each selection to the visible game, innings and over. It disables submissions while disconnected or awaiting a response and never retries a POST automatically. Rejoining, a conflict or an uncertain response triggers a new read. When a pending over ends the browser also refreshes the signed-in fan's receipts, since void picks and zero points can leave public ranks unchanged. Only ball frames advance the replay cursor.
+
 After dispatching a closing ball each hub asynchronously checks the standings, coalescing boundaries during catch-up. Unchanged standings produce no frame. Failed reads retry on reconciliation. Redis loss follows the normal PostgreSQL delivery recovery path. A `leaderboard` frame has `matchId`, `gameId`, `through` and `leaderboard`. It has no ball sequence. A large board or tight send budget can replace the list with `null` to request an HTTP refresh. Replaying sockets skip these frames and refresh after `ready`. This keeps ranking queries outside delivery publication. Aggregating the full game each time trades simplicity for a larger read as participation grows.
 
 ## Authentication

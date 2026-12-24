@@ -36,6 +36,76 @@ body {
   padding-bottom: 2rem;
 }
 
+.match-nav {
+  display: flex;
+  gap: 1.5rem;
+  margin: -0.75rem 0 1rem;
+  border-bottom: 1px solid #ccd9d0;
+}
+.match-nav button {
+  min-height: 2.75rem;
+  padding-inline: 0.375rem;
+  color: #475951;
+  font-weight: 650;
+  border-bottom: 3px solid transparent;
+}
+.match-nav [aria-pressed='true'] {
+  color: #055245;
+  border-color: currentColor;
+}
+.predicting .feed {
+  display: none;
+}
+.predict-panel {
+  background: white;
+  border: 1px solid #dce4df;
+  border-radius: 1rem;
+  overflow: hidden;
+}
+.bucket span {
+  display: grid;
+  place-items: center;
+  min-height: 3.25rem;
+  font-size: 1.125rem;
+  border: 1px solid #b6c8bf;
+  border-radius: 0.75rem;
+}
+.bucket input:enabled + span {
+  cursor: pointer;
+}
+.bucket input:enabled + span:hover {
+  border-color: #065f46;
+}
+.bucket input:checked + span {
+  background: #d9f9a3;
+  border: 2px solid #065f46;
+}
+.bucket input:focus-visible + span {
+  outline: 3px solid #047857;
+  outline-offset: 2px;
+}
+.pick-status {
+  margin-top: 0.875rem;
+  border-left: 3px solid #1d785e;
+  padding-left: 0.75rem;
+  font-size: 0.875rem;
+}
+.standings :is(th, td):first-child {
+  width: 21%;
+  padding-left: 1rem;
+  text-align: left;
+}
+.standings th:nth-child(2) {
+  width: auto;
+  text-align: left;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 49.999rem) {
+  .predicting .figures {
+    display: none;
+  }
+}
+
 .status {
   display: inline-flex;
   align-items: center;

@@ -34,11 +34,13 @@ Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. T
 
 ## Evidence
 
+The prediction checks on 24 December 2026 passed **235 distinct tests** locally on Windows with Node 24.24.0, npm 11.21.3 and Edge 159.0.4402.78. This includes 116 unit, 3 contract, 85 integration and 31 browser cases. The separate simulator and network measurements appear below.
+
+### Earlier verification
+
 On 24 December 2026 the Windows run passed **216 distinct tests** on Node 24.24.0 and npm 11.6.2 with Docker Engine 28.5.1. The count includes 116 unit, 3 contract, 71 integration and 26 Edge cases. The simulations, load measurements and repeat runs below are separate. A fresh offline install of the workspace manifests from the populated npm cache installed 357 packages. Lint, formatting, type checks, the production build and Compose validation passed.
 
 The deterministic batch replayed 1,000 games with 240,136 deliveries in 2.211 seconds. Five persisted games covered all 1,218 consecutive sequences in 20.846 seconds. The original reconnect script observed 2 and 3, replayed through 5 and received 6 next. Its first simulator attempt started 3,471 ms after the fixture deadline during startup. No previous live commit existed for that interval.
-
-### Earlier verification
 
 23 December 2026 IST, Windows, Node 24.24.0, npm 11.6.2, Docker Engine 28.5.1, Compose 2.40.3. All 192 distinct tests passed locally, comprising 116 unit, 3 contract, 47 integration and 26 Edge tests. Separate simulations and receipt counts are excluded. The API returned exactly `{"status":"ok"}`. The browser recovered from a simulated 503 through a real proxied retry and rejected malformed success data.
 
@@ -193,6 +195,10 @@ The repeat also matched 2,164 receipts and 135 replays. Maximum catch-up was 25.
 Across the additional integration runs the highest catch-up time was 57.34 ms. One focused rerun reached 290.30 ms for a live receipt during accelerated failure testing, with all 2,164 receipts correct and no threshold breach. Its cause is unconfirmed. The ordinary 2.5-second benchmarks above exclude these fault runs.
 
 ## Live browser checks
+
+The prediction cases exercise keyboard selection, a held submission and a second click, a real duplicate, a rejected session, offline settlement, over 20 and the next innings. A signed-in fan sees the result, earned points and rank. A guest receives the same standings from the socket without a second HTTP read after a successful refresh. The layout test saves ignored screenshots at 320, 360, 390, 768 and 1,366 px using real picks in an isolated game.
+
+The first Edge run timed out waiting for the retry button. Strict Mode had started a second leaderboard request that bypassed the simulated 503. Deferring startup until after the first cleanup fixed it. All five prediction cases passed with an explicit check for exactly one request before retry.
 
 The browser held the HTTP response at sequence 5 while 6 committed. A single socket resumed at 5 and received 6–12. Other cases dropped and duplicated frames, forced a future cursor, held stale data and took the browser offline at 247. The score stayed visible through the interruption and the feed resumed across game 2. Seeds 53 and 69 verified a successful chase and an all-out tie. The layout checks cover 320, 360, 390, 768 and 1,366 px, reduced motion, overflow, browser errors and reading older balls as new ones arrive.
 

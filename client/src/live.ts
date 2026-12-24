@@ -2,6 +2,8 @@ import { useEffect, useState } from 'react'
 import { createStore, useStore } from 'zustand'
 import {
   liveScoreFromSnapshot,
+  leaderboardEvent,
+  type LeaderboardEvent,
   matchesResponse,
   publicBall,
   socketReady,
@@ -30,7 +32,14 @@ type Phase =
   | 'Offline'
   | 'Delayed'
   | 'Unavailable'
-type State = { phase: Phase; match: Match | null; retry: () => void; announcement: string }
+type State = {
+  phase: Phase
+  match: Match | null
+  retry: () => void
+  announcement: string
+  board: LeaderboardEvent | null
+  connection: number
+}
 
 function snapshot(value: unknown): Match {
   const { matches } = matchesResponse.parse(value)
@@ -87,6 +96,8 @@ function matchStore() {
     match: null,
     retry: () => {},
     announcement: '',
+    board: null,
+    connection: 0,
   }))
 }
 
@@ -221,10 +232,25 @@ function follow(store: ReturnType<typeof matchStore>) {
           const message = JSON.parse(event.data)
           const match = store.getState().match!
           const timeline = pending ?? match
+          if (message.type === 'leaderboard') {
+            const parsed = leaderboardEvent.safeParse(message)
+            if (
+              ready &&
+              !pending &&
+              parsed.success &&
+              parsed.data.matchId === 'demo' &&
+              parsed.data.gameId === match.score.gameId &&
+              parsed.data.through <= match.seq &&
+              parsed.data.through > (store.getState().board?.through ?? -1)
+            )
+              store.setState({ board: parsed.data })
+            return
+          }
           if (message.type === 'ready') {
             const marker = socketReady.parse(message)
             if (marker.matchId !== 'demo' || marker.through !== timeline.seq) return retry()
             ready = true
+            store.setState((s) => ({ connection: s.connection + 1, board: null }))
             if (pending) return void recover()
             if (match.seq === 0) waitingSince ??= performance.now()
             store.setState({ phase: stale() ? 'Delayed' : match.seq === 0 ? 'Waiting' : 'Live' })

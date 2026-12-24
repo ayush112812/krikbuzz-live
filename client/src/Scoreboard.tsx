@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Ground } from './Ground.js'
 import { useLiveMatch, type Match } from './live.js'
 import { Feed, Outcome } from './Feed.js'
+import { Predict, type AccountActions } from './Predict.js'
 
 function ThisOver({ match: { score, recent } }: { match: Match }) {
   const balls = recent.filter((b) => b.innings === score.innings && b.over === score.currentOver)
@@ -145,8 +146,9 @@ function LastDelivery({ ball }: { ball: PublicBall }) {
   )
 }
 
-export function Scoreboard() {
-  const { match, phase, retry, announcement } = useLiveMatch()
+export function Scoreboard(account: AccountActions) {
+  const { match, phase, retry, announcement, board, connection } = useLiveMatch()
+  const [predicting, setPredicting] = useState(false)
   const live = phase === 'Live'
   const summary = useRef<HTMLDivElement>(null)
   const [compact, setCompact] = useState(false)
@@ -217,7 +219,15 @@ export function Scoreboard() {
           </button>
         </div>
       )}
-      <div className="match-body">
+      <nav className="match-nav" aria-label="Match views">
+        <button aria-pressed={!predicting} onClick={() => setPredicting(false)}>
+          Live
+        </button>
+        <button aria-pressed={predicting} onClick={() => setPredicting(true)}>
+          Predict
+        </button>
+      </nav>
+      <div className={predicting ? 'match-body predicting' : 'match-body'}>
         <div>
           <div ref={summary}>
             <Summary match={match} />
@@ -233,6 +243,16 @@ export function Scoreboard() {
           )}
         </div>
         <Feed match={match} />
+        {predicting && (
+          <Predict
+            key={score.gameId + '-' + (account.session?.user.id ?? 'guest')}
+            {...account}
+            match={match}
+            connected={live || phase === 'Waiting'}
+            connection={connection}
+            event={board}
+          />
+        )}
       </div>
     </main>
   )

@@ -54,6 +54,8 @@ To verify manual play, create a local admin as described above. In an API client
 
 ## Predict an over
 
+Open **Predict** to see the batting team, innings, upcoming over and live ranks. Log in, select a run range and choose **Confirm prediction**. Your pick stays visible while the over is in play. When it ends, check the actual runs, points and your rank. **Live** returns to the scorecard and ball feed.
+
 Read `predictionWindow` from the match. During play it identifies the following over. Between overs it identifies the one about to start. The first delivery locks an over, even a wide or no-ball. While over 20 is in play, wait for the next innings.
 
 Send a Bearer token and JSON such as `{"innings":1,"over":2,"bucket":"6-10"}` to `POST /api/matches/demo/predictions`. Use exactly `0-5`, `6-10` or `11+`. A 201 response confirms a single, final pick. Send the optional `X-Game-Id` header from the window to reject delayed requests after rollover. Without it the server can only identify the current game.
@@ -78,4 +80,4 @@ For the two-process checks, run `npm.cmd run test:integration` with the test con
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace, storage, authentication, mobile scoreboard, cricket engine, simulator, APIs, WebSockets, Redis publisher, predictions, leaderboard, tests and CI. Codex checked strike rotation against a hand-scored over and compared resumed play with uninterrupted scoring. Tests for corrupted cached scores led to checking immutable facts against PostgreSQL. Prediction races use actual PostgreSQL lock waiters to verify both possible orderings.
+Codex implemented the workspace, storage, authentication, mobile scoreboard, cricket engine, simulator, APIs, WebSockets, Redis publisher, prediction and leaderboard views, tests and CI. Codex checked strike rotation against a hand-scored over and compared resumed play with uninterrupted scoring. Tests for corrupted cached scores led to checking immutable facts against PostgreSQL. Prediction races use actual PostgreSQL lock waiters to verify both possible orderings.

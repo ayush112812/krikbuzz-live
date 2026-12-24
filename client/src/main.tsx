@@ -1,6 +1,6 @@
-import { Account } from './Account.js'
+import { Account, type ActiveSession } from './Account.js'
 import { Scoreboard } from './Scoreboard.js'
-import { StrictMode, useEffect, useRef, useState } from 'react'
+import { StrictMode, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { healthResponse } from '@krikbuzz/shared'
 import './styles.css'
@@ -65,6 +65,9 @@ function Health() {
 
 function App() {
   const dialog = useRef<HTMLDialogElement>(null)
+  const [session, setSession] = useState<ActiveSession | null>(null)
+  const expire = useCallback(() => setSession(null), [])
+  const openAccount = () => dialog.current?.showModal()
   return (
     <>
       <header className="border-b border-black/10 bg-white">
@@ -82,7 +85,7 @@ function App() {
           <button
             className="flex min-h-11 items-center gap-1.5 rounded-full border border-black/15 px-3 text-sm font-semibold hover:bg-emerald-50 sm:px-4"
             aria-haspopup="dialog"
-            onClick={() => dialog.current?.showModal()}
+            onClick={openAccount}
           >
             <svg
               aria-hidden="true"
@@ -100,7 +103,7 @@ function App() {
           </button>
         </div>
       </header>
-      <Scoreboard />
+      <Scoreboard session={session} openAccount={openAccount} expire={expire} />
       <dialog
         ref={dialog}
         className="m-auto w-[min(26rem,94vw)] rounded-2xl text-inherit shadow-xl backdrop:bg-emerald-950/50"
@@ -113,7 +116,7 @@ function App() {
         >
           ×
         </button>
-        <Account />
+        <Account session={session} setSession={setSession} />
         <Health />
       </dialog>
     </>

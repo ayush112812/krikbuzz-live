@@ -9,9 +9,15 @@ const errors: Record<number, string> = {
   429: 'Too many attempts. Try again in a minute.',
 }
 
-export function Account() {
+export type ActiveSession = Session & { expires: number }
+export function Account({
+  session,
+  setSession,
+}: {
+  session: ActiveSession | null
+  setSession: (next: ActiveSession | null) => void
+}) {
   const [mode, setMode] = useState<'login' | 'signup' | 'guest'>('login')
-  const [session, setSession] = useState<(Session & { expires: number }) | null>(null)
   const [notice, setNotice] = useState('')
   const [visible, setVisible] = useState(false)
   const [pending, setPending] = useState(false)
@@ -114,6 +120,7 @@ export function Account() {
         return
       }
       setSession({ ...data, expires: exp * 1000 })
+      setMode('login')
       setVisible(false)
     } catch {
       if (current()) setNotice('Could not connect to the account service. Try again.')
