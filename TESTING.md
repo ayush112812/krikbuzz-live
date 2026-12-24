@@ -18,6 +18,7 @@ npm.cmd run test:mixed
 npm.cmd run test:live
 npm.cmd run test:ws50
 npm.cmd run test:distributed
+npm.cmd run test:predictions
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
 npm.cmd run test:e2e
 ```
@@ -160,6 +161,26 @@ The first single-hub run matched all 1,900 expected receipts, with 60 replays an
 The repeat also matched all 1,900 single-hub receipts. Its maximum reconnect time was 41.33 ms. Distributed startup was 1,027 ms late against the accelerated fixture deadline. The 49 measured intervals ranged from 2,471.10 to 2,524.81 ms, median 2,500.62 and p95 2,515.44. Both distributed trials finished with 50 complete sessions, 50 Redis hints per instance and zero missing, duplicate, inverted or invalid deliveries, unexpected closes, live receipts at or above one second, Redis errors, PostgreSQL timeouts, reconciliation recoveries or pending publications.
 
 For the matched 30-ball windows, the two-process median was 1.76 and 1.43 ms higher, roughly 19% and 15%. The 1% performance objective remains unmet. On the repeat, the single API peaked on 218 with a 2.48 ms commit bracket. Both distributed hubs peaked on 228 with a 5.16 ms bracket and up to 29.95 ms after acknowledgement. The extra hub performs its own PostgreSQL verification and the publisher uses the same host. No missed Redis hint or reconciliation delivery was recorded. These observations cannot isolate database, scheduling and network costs. They measure loopback, without a proxy, TLS or public network.
+
+### Concurrent predictions
+
+On 24 December 2026, Windows, Node 24.24.0 and npm 11.21.3, the writer and hubs at `f0bb892` ran on loopback. The single API fixture lacks the distributed Redis transport and separate publisher. The earlier 1.43–1.76 ms difference therefore cannot isolate horizontal scaling. A controlled comparison with identical transport remains open.
+
+`test:predictions` uses the distributed benchmark and its full delivery checks. Fifty pre-authenticated fans post once per available window across both ports. Half submit immediately and half after 2,450 ms to compete with the next tick. All submit immediately for the new game's first over. Both distributed runs used the same 50 deliveries, clients and 2.5-second cadence. Times are upper bounds in milliseconds.
+
+| Workload                     | Receipts | Median |    p95 |    p99 |    Max | Longest commit interval |
+| ---------------------------- | -------: | -----: | -----: | -----: | -----: | ----------------------: |
+| Single API, 218–247          |    1,500 |   9.69 |  17.01 |  25.93 |  26.80 |                2,522.81 |
+| Two APIs, 218–267            |    2,500 |  10.48 |  16.43 |  24.90 |  27.36 |                2,525.23 |
+| Two APIs with picks, 218–267 |    2,500 |  11.30 | 119.93 | 165.91 | 181.01 |                2,525.85 |
+
+The loaded run came first. Both runs had 50 complete sessions, no missed, duplicate, invalid or inverted deliveries and no timeouts. On 218–247 the distributed medians were 10.87 ms without picks and 11.54 ms with picks. For all 50 balls the median rose by 0.82 ms and p95 by 103.50 ms. The 1% goal remains unverified. These are single trials with driver instrumentation in the loaded run. The slowest receipt there was on 258, an ordinary delivery with a 5.71 ms commit bracket. Reconciliation recovered one delivery on A and two on B. Pool queues coincided with the workload, but the measurements cannot attribute individual delays.
+
+All 450 submissions succeeded across nine windows. At the cutoff 350 picks had scored and 100 awaited play or settlement. Each hub made eight ranking reads and each fan received seven updates, including the reset. Median, p95 and maximum POST times were 113.83, 229.71 and 308.18 ms. Both five-connection pools had up to 21 waiters observed at checkout. Median locking reads took 32.70 and 32.83 ms, including the round trip. The slowest was 96.19 ms. Median submission transactions took 40.96 and 40.71 ms with five driver calls each, excluding the user lookup.
+
+The writer used one connection with no observed queue. Its slowest locking read took 13.79 ms. The 42 ordinary transactions used 11 calls and took a median 23.62 ms. Eight closing transactions took a median 27.24 ms and used 13 calls, or 16 at rollover. Counts include transaction control, the fixture savepoint and a single call for local timeouts. Times cover BEGIN through acknowledged COMMIT. One closing over had no picks.
+
+`test:timing` peaked at 2,518.02 ms across 30 intervals. `test:mixed` matched 1,643 receipts including 12 replays and peaked at 2,515.26 ms. At sequence 252 the database deadline was 4,500 ms late while the monotonic acknowledgement gap measured 2,503.60 ms. The discrepancy is unexplained. `test:ws50` matched all 1,900 receipts including 60 replays, with a maximum catch-up of 39.59 ms. The distributed recovery and Redis outage phases matched 2,164 and 30 receipts respectively.
 
 ### Controlled failures
 

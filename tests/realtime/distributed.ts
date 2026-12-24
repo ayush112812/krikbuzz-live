@@ -10,8 +10,9 @@ import { compare, type Commit } from './measurement.js'
 import { outage } from './outage.js'
 import { recovery } from './recovery.js'
 import { completeSession } from './session.js'
+import { observePool, predictionLoad } from './prediction-load.js'
 
-async function stable() {
+async function stable(measure: boolean) {
   const c = await cluster()
   const stop = new AbortController()
   // Align the first 30 deliveries with the single-hub benchmark and keep all
@@ -23,12 +24,13 @@ async function stable() {
   let simulator: Promise<void> | undefined
   let writerFailures = 0
   let timeouts = 0
+  let load: Awaited<ReturnType<typeof predictionLoad>> | undefined
   try {
     await prefill(c.db, since)
     await c.pool.query('UPDATE matches SET publish_after=latest_seq')
     const [a, b, publisher] = await Promise.all([
-      c.worker('A'),
-      c.worker('B'),
+      c.worker('A', { measure }),
+      c.worker('B', { measure }),
       c.worker('publisher'),
     ])
     assert.notEqual(a.pid, b.pid)
@@ -47,6 +49,12 @@ async function stable() {
         writer: process.pid,
       }),
     )
+    const writer = measure ? observePool(c.pool) : undefined
+    if (measure)
+      load = await predictionLoad(
+        c,
+        hubs.map((h) => h.origin),
+      )
     simulator = runSimulator(async () => {
       try {
         const { result, before } = await matchTransaction(c.db, async (tx) => {
@@ -78,6 +86,18 @@ async function stable() {
     const progress = await c.progress()
     assert.equal(progress.latest, through)
     const statuses = await Promise.all(hubs.map((h) => h.status()))
+    if (load && writer) {
+      const metrics = statuses.map(
+        (s) => (s as typeof s & { metrics: ReturnType<typeof writer> }).metrics,
+      )
+      const traffic = await load.verify()
+      console.log(JSON.stringify({ traffic, writer: writer(), hubs: metrics }))
+      assert.equal(
+        metrics.reduce((total, m) => total + m.ordinary.count, 0),
+        traffic.posts,
+      )
+      assert.equal(writer().ordinary.count + writer().settlement.count, count)
+    }
     const worker = await publisher.status()
     await Promise.all(c.fans.map((f) => f.disconnect()))
     const complete = c.fans.filter((f) => completeSession(f, since, through)).length
@@ -137,6 +157,7 @@ async function stable() {
     )
     assert(intervals.every((t) => t > 0 && t <= 3000))
   } finally {
+    load?.stop()
     stop.abort()
     await simulator
     await c.close()
@@ -144,9 +165,12 @@ async function stable() {
 }
 
 try {
-  await stable()
-  await recovery()
-  await outage()
+  const measure = process.argv.includes('--predictions')
+  await stable(measure)
+  if (!measure) {
+    await recovery()
+    await outage()
+  }
 } catch (error) {
   console.error(
     error instanceof assert.AssertionError ? error.message : 'Distributed verification failed',

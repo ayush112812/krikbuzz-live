@@ -6,6 +6,7 @@ import type { HubStatus } from '../../server/src/realtime.js'
 import { createStorage, openPool } from '../../server/src/storage.js'
 import { fixture, verifyDatabase } from '../fixture.js'
 import type { Setup } from './cluster.js'
+import { observePool } from './prediction-load.js'
 
 // IPC exists only in the isolated fixture. No HTTP controls or public diagnostics.
 async function launch(options: Setup) {
@@ -34,6 +35,7 @@ async function launch(options: Setup) {
     return
   }
   const storage = createStorage(config)
+  const metrics = options.measure ? observePool(storage.db.$client) : undefined
   storage.db.$client.options.options = search
   storage.db.$client.options.application_name = schema + '_' + role
   await verifyDatabase(storage.db.$client)
@@ -72,7 +74,7 @@ async function launch(options: Setup) {
         corked = true
       }
       if (command === 'uncork') slow?.uncork()
-      process.send!(status())
+      process.send!({ ...status(), metrics: metrics?.() })
     })
     process.once('disconnect', () => void app.close())
     process.send!({ pid: process.pid, origin })

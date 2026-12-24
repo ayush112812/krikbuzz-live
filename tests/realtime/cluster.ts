@@ -11,8 +11,10 @@ import { fixture } from '../fixture.js'
 import { isolatedMatch } from '../match-fixture.js'
 import { Fan } from './fan.js'
 import { until } from './loopback.js'
+import { players } from './prediction-load.js'
 
 type Options = {
+  measure?: boolean
   postgresHints?: boolean
   pollMs?: number
   authWindowMs?: number
@@ -115,6 +117,7 @@ export async function cluster(redisUrl = fixture.redisUrl) {
   }
   return {
     ...match,
+    players: (count: number): Promise<string[]> => players(match.db, key, count),
     connectPool: match.connect,
     worker,
     connect,
