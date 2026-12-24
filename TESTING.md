@@ -43,6 +43,45 @@ The test checks empty and existing migrations, grants, seed preservation, a cont
 
 The WSS probe runs on the Docker edge bridge. It has no database or Redis connection. PostgreSQL stamps the ball after the match lock, before scoring and commit. The receiver records milliseconds at frame arrival using the same Linux kernel wall clock. This includes transaction work. Timestamps have millisecond resolution and a wall-clock step would invalidate the comparison. Compare every receipt with the fixed HTTP ledger and check generation intervals separately. After 50 consecutive live deliveries, ten clients disconnect for 15 seconds, replay and receive two more live deliveries. API logs supply independent socket counts during the stable phase. One Docker stats sample describes resource usage at that instant. No WAN, physical device, CPU quota or public certificate is involved.
 
+### Single-host rehearsal results
+
+On 24 December 2026 IST, revision `80aeb40` ran on Windows with Edge, Node 24.24.0, npm 11.21.3, Docker Desktop Engine 28.5.1 and Compose 2.40.3. The Linux VM reported 12 CPUs and 7.42 GiB. The runtime used the same Node and npm versions, Caddy 2.11.2, PostgreSQL 17.9 and Redis 7.4.8. This machine did not emulate the proposed two-vCPU allocation.
+
+`npm.cmd run test:production` passed. Both services reported 25 active WSS clients. All 2,500 stable receipts for sequences 29–78 matched HTTP, with zero missing, duplicate or out-of-order deliveries. The ten returning clients received 60 replayed balls. All 340 other live receipts through 86 matched. Every live receipt took under one second. No unexpected closes or socket errors occurred. The table uses nearest ranks in milliseconds.
+
+| Caddy and local TLS                             |   p50 |   p95 |   p99 |   Max |
+| ----------------------------------------------- | ----: | ----: | ----: | ----: |
+| 50 clients × 50 deliveries                      |    17 |    29 |   110 |   113 |
+| Generation intervals, including reconnect phase |  2500 |  2503 |  2511 |  2511 |
+| Live during reconnect phase                     |    13 |    21 |    22 |    22 |
+| Connection start to replay ready                | 37.62 | 58.44 | 58.44 | 58.44 |
+
+A single sample during steady load showed 51.35 and 51.92 MiB for the hubs, 18.97 for Caddy, 39.86 for PostgreSQL, 3.83 for Redis, 37.45 for the publisher and 42.11 for the simulator. Individual Docker CPU readings ranged from 0.17% to 3.28%. This snapshot excludes the probe and cannot establish peak use or sustained capacity.
+
+Two source addresses each hit HTTP 429 on attempt 21 across both APIs despite changing spoofed forwarding headers. The shared token worked on both. With moderation off, five chat sends returned 503, the sixth 429 and history remained empty. A middle-bucket pick for over 2 earned three points on three runs. The browser navigated to a deep link at 360 × 740. The browser joined at 13. After stopping B it attempted to resume twice from 15, reached live again and received consecutive frames. A restarted hub served requests again.
+
+During the separate Redis interruption both readiness probes returned 503, health stayed exact, account and chat attempts failed closed and guest HTTP and socket traffic continued. Both hubs recovered readiness and two queued publications cleared in 3,104 ms from starting Redis. The stopped simulator reported stalled play and resumed after 23. Recreating the stack preserved 24 previous deliveries, the signed session, pick and an imported chat fixture. The 41,992-byte custom dump matched on a separate fresh volume at 86. The restored simulator reached 89 with a contiguous ledger. These injected gaps are outside the ordinary cadence distribution. A physical reboot, off-host encryption and retrieval, public TLS, paid providers and deployed latency remain unverified.
+
+### Direct regression checks on the same checkout
+
+The local verification commands passed lint, formatting, type checks, compilation, local and release Compose validation, 130 unit, four contract, 99 integration and 40 browser tests. `test:chat` overlaps those suites. The cricket batch covered 1,000 games and 240,136 deliveries. Persistence verified 1,218 consecutive deliveries across five games. `test:timing` measured 30 intervals with a 2,515.66 ms maximum. `test:live` resumed after 3, matched through 5 and received 6 next.
+
+Direct socket results below use the existing pre-COMMIT upper bound and post-acknowledgement cadence, in milliseconds. The first row includes 30 steady deliveries. Each two-hub row includes 50. Every steady receipt matched, with zero late receipts, gaps, duplicates, inversions or unexpected closes.
+
+| Command            | Receipts | Median |   p95 |   p99 |    Max | Max interval |
+| ------------------ | -------: | -----: | ----: | ----: | -----: | -----------: |
+| `test:ws50`        |    1,500 |  10.68 | 37.18 | 41.41 |  48.40 |      2546.91 |
+| `test:distributed` |    2,500 |  11.93 | 27.40 | 49.34 |  55.06 |      2534.04 |
+| `test:predictions` |    2,500 |  11.12 | 27.47 | 33.66 |  34.76 |      2533.59 |
+| `test:viewers`     |    2,500 |  13.26 | 56.84 | 97.82 | 100.57 |      2623.99 |
+| `test:combined`    |    2,500 |  15.71 | 32.25 | 66.92 |  71.84 |      2532.47 |
+
+Ten direct reconnects crossed the game change at 250 with a maximum catch-up of 39.41 ms. Distributed failure checks matched 2,164 receipts including 135 replays and all 30 outage receipts. The three-row backlog cleared in 1,564.52 ms. Combined traffic included 450 predictions and 350 result reads. Of 294 fixture reviews, 281 were accepted, nine blocked and four timed out. All 14,050 chat receipts matched. Maximum prediction POST time was 1,345.43 ms in the combined run and 2,287.66 ms with viewer traffic. Maximum combined chat acknowledgement and broadcast times were 1,580.36 and 1,584.34 ms.
+
+During the first `test:mixed` run a Docker image build overlapped the workload. All 1,643 receipts matched, but the interval ending at 245 reached 3,145.51 ms between commit acknowledgements. Database generation timestamps were 2,498 ms apart there and at most 2,512 ms apart overall. That run failed the cadence check. An isolated repeat passed with 1,643 matching receipts, 12 replays, 76 snapshots, 38 histories, no timeouts and a maximum interval of 2,512.90 ms. The cause of the first delay remains unconfirmed.
+
+The first browser run passed 39 of 40 cases. The held-history test waited for a login invitation before releasing the response containing the chat mode. The updated test requires that the invitation be absent during the hold and visible after the moderated response. It still checks the intervening live message and both acknowledgement orders. All 40 Edge cases passed on the repeat.
+
 ## Moderation checks
 
 `test:chat` selects moderation and chat cases already included in the unit and integration suites. They use injected decisions, synthetic HTTP responses and isolated local storage. The distributed outage phase checks that neither hub requests moderation when Redis is unavailable. Browser tests exercise the real API through the local Vite proxy. These tests measure integration behavior. They cannot establish model quality, account access, quotas or provider latency.
