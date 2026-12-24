@@ -56,6 +56,10 @@ The focused chat run passed six unit and eight integration cases. It exposed an 
 
 ## Evidence
 
+On Windows with Node 24.24.0, npm 11.21.3 and Edge, 263 distinct cases passed across 122 unit, 3 contract, 99 integration and 39 browser tests. The focused moderation and chat command repeats 14 of those cases. The cricket check covered 240,136 deliveries across 1,000 seeds. The persistence check replayed all 1,218 balls from five games.
+
+The largest interval in the standalone timing check was 2,513.18 ms. The mixed workload peaked at 2,689.23 ms with all 1,643 receipts including 12 replays. The reconnect check replayed through 5 and received 6 live. The single-hub workload matched 1,900 receipts with ten reconnects across rollover. The two-hub control and prediction-only workloads each matched 2,500 stable receipts, with maxima of 106.51 and 48.77 ms. During the separate Redis outage both hubs refused chat before review, all 30 ball receipts arrived and the publisher cleared its three pending rows.
+
 On 24 December 2026, `61d96a0` passed 245 distinct tests on Windows with Node 24.24.0, npm 11.21.3 and Edge. These included 116 unit, 3 contract, 91 integration and 35 browser cases. The delivery and prediction measurements appear under **Reserving dispatch capacity**.
 
 The browser reproduced a confirmed pick disappearing when an older settlement response arrived at the same delivery watermark. Merging receipts by game, innings and over fixed it. Other cases check a late confirmation after reconnect, switching accounts during a submission, zero points and an unplayed over after an early chase.
@@ -256,18 +260,27 @@ On Windows loopback with Node 24.24.0 and npm 11.21.3, the same browser-pattern 
 | Prior viewers     |  16.68 | 30.89 | 44.48 | 46.68 |                    2545.92 |
 | Viewers           |  10.84 | 24.01 | 39.86 | 42.15 |                    2534.92 |
 | Viewers with chat |  14.87 | 26.83 | 36.09 | 47.69 |                    2564.22 |
+| Repeat with chat  |  14.56 | 39.10 | 89.56 | 91.71 |                    2537.99 |
+| Repeat viewers    |  15.62 | 28.73 | 40.12 | 41.43 |                    2526.28 |
 
-All three runs had zero missing, duplicate, invalid, inverted or one-second receipts. No unexpected closes, delivery read or writer failures, PostgreSQL timeouts, Redis errors or publisher failures were reported. The active run had zero chat read failures. Its maximum was 5.54 ms above the idle control. The prior server's maximum fell between them. A single sequential run per setting cannot distinguish scheduling noise from a small change in overhead.
+The second pair ran in reverse order on `6e38726`. The observed p95 was 2.82 ms higher with chat active in the first pair and 10.37 ms higher in the second. The two combined p95 values fall on opposite sides of the prior server's 30.89 ms. These runs show variation in tail latency and do not isolate its cause.
 
-Six simultaneous chat attempts followed each of the first 49 commits. Injected reviews used 80–540 ms delays, seven 1,450 ms slow approvals and four requests that exceeded the four-second deadline. Each hub started 147 reviews. Peak active reviews were 3 and 4, with zero queued or saturated. Of 294 attempts, 281 committed, nine returned 422 and four returned 503. Every stable socket received the 281 committed messages once in database order. The two guests read 12 and 13 rows on recovery and each assembled the full conversation after deduplication.
+No run had missing, duplicate, invalid, inverted or one-second receipts. No unexpected closes, delivery or chat read failures, writer failures, PostgreSQL timeouts, Redis errors or publisher failures were reported.
+
+In the repeated combined run, delivery 224 took 91.71 ms at the slowest client. The interval from the pre-COMMIT sample to acknowledgement was 76.93 ms, compared with 3.65 ms at the same delivery in the first combined run. Both PostgreSQL notifications arrived around 76.9 ms after the sample. Both hubs waited under 0.1 ms for the reserved session on each live read. The trace localizes most of the delay to the commit interval, but cannot identify its cause. The comparison includes every receipt, including this spike.
+
+In each combined run, six simultaneous chat attempts followed each of the first 49 commits. Injected reviews used 80–540 ms delays, seven 1,450 ms slow approvals and four requests that exceeded the four-second deadline. Each hub started 147 reviews. Peak active reviews were 3 and 4, with zero queued or saturated. Of 294 attempts, 281 committed, nine returned 422 and four returned 503. Every stable socket received the 281 committed messages once in database order. The two guests read 12 and 13 rows on recovery and each assembled the full conversation after deduplication.
 
 | Chat timing in ms                           | Median |    p95 |     p99 |     Max |
 | ------------------------------------------- | -----: | -----: | ------: | ------: |
 | Send to parsed 201, 281 requests            | 376.90 | 651.26 | 1485.67 | 1595.42 |
 | Send to socket receipt, 14,050 observations | 380.46 | 656.53 | 1489.87 | 1599.33 |
 | Socket receipt relative to parsed 201       |   3.98 |   5.37 |    8.47 |  191.37 |
+| Repeat, send to parsed 201                  | 419.11 | 649.95 | 1486.87 | 1581.15 |
+| Repeat, send to socket receipt              | 423.88 | 654.03 | 1491.24 | 1586.70 |
+| Repeat, receipt relative to parsed 201      |   3.99 |   5.74 |   42.66 |  135.19 |
 
-PostgreSQL acquisition p95 / maximum was 68.40 / 198.64 ms on A, 68.62 / 174.57 on B and 0.18 / 0.26 on the writer. Each API peaked at five PostgreSQL sessions including the reserved delivery session. Event-loop delay p99 / maximum was 20.69 / 25.17 ms on A, 20.76 / 25.30 on B and 20.73 / 29.69 on the writer. The simulator, clients and driver share the writer process. These local measurements do not cover deployed transport or real provider latency.
+In the first combined run, PostgreSQL acquisition p95 / maximum was 68.40 / 198.64 ms on A, 68.62 / 174.57 on B and 0.18 / 0.26 on the writer. Each API peaked at five PostgreSQL sessions including the reserved delivery session. Event-loop delay p99 / maximum was 20.69 / 25.17 ms on A, 20.76 / 25.30 on B and 20.73 / 29.69 on the writer. In the repeat, acquisition p95 / maximum was 74.60 / 393.65 ms on A, 72.09 / 356.27 on B and 0.14 / 0.20 on the writer. Event-loop p99 / maximum was 20.58 / 25.48, 20.58 / 25.54 and 20.68 / 28.70 ms respectively. The simulator, clients and driver share the writer process. These local measurements do not cover deployed transport or real provider latency.
 
 ### Controlled failures
 
