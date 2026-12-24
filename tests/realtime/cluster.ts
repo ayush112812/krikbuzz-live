@@ -12,9 +12,9 @@ import { isolatedMatch } from '../match-fixture.js'
 import { Fan } from './fan.js'
 import { until } from './loopback.js'
 import { players } from './prediction-load.js'
+import type { Metrics } from './probes.js'
 
 type Options = {
-  measure?: boolean
   postgresHints?: boolean
   pollMs?: number
   authWindowMs?: number
@@ -26,6 +26,7 @@ type Options = {
 type Role = 'A' | 'B' | 'publisher'
 export type Setup = Options & { role: Role; schema: string; key: string; redisUrl: string }
 type PublisherStatus = ReturnType<ReturnType<typeof startPublisher>['status']>
+type WorkerStatus = HubStatus & { clock: number; metrics?: Metrics }
 
 export async function eventually(test: () => Promise<boolean>, timeout = 8000) {
   const deadline = performance.now() + timeout
@@ -75,7 +76,7 @@ export async function cluster(redisUrl = fixture.redisUrl) {
       const response = once(child, 'message', { signal: AbortSignal.timeout(3000) })
       child.send(command)
       const [result] = await response
-      return result as R extends 'publisher' ? PublisherStatus : HubStatus
+      return result as R extends 'publisher' ? PublisherStatus : WorkerStatus
     }
     return { role, origin: origin as string, pid: pid as number, status, stop, exited }
   }

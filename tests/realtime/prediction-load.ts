@@ -1,81 +1,16 @@
 import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as delay } from 'node:timers/promises'
-import type pg from 'pg'
 import { SignJWT } from 'jose'
 import { buckets, prediction, type LiveScore } from '@krikbuzz/shared'
 import { users } from '../../server/src/schema.js'
 import { readLeaderboard } from '../../server/src/predictions.js'
 import type { Cluster } from './cluster.js'
+import type { viewers } from './viewers.js'
 import { distribution } from './loopback.js'
 
-// Observe round trips on isolated fixture connections only. Never record SQL or parameters.
-export function observePool(pool: pg.Pool) {
-  const seen = new WeakSet<pg.PoolClient>()
-  const transactions: { queries: number; duration: number; lock: number; settlement: boolean }[] =
-    []
-  let waiting = 0
-  let connections = 0
-  let boards = 0
-  pool.on('acquire', (client) => {
-    connections = Math.max(connections, pool.totalCount)
-    waiting = Math.max(waiting, pool.waitingCount)
-    if (seen.has(client)) return
-    seen.add(client)
-    let started = 0
-    let queries = 0
-    let lock = 0
-    let settlement = false
-    let measured = false
-    client.query = new Proxy(client.query, {
-      apply(target, receiver, args) {
-        const text = String(args[0].text ?? args[0])
-          .trim()
-          .toLowerCase()
-        const at = performance.now()
-        if (text.startsWith('begin')) {
-          started = at
-          queries = lock = 0
-          measured = settlement = false
-        }
-        if (text.includes('as leaderboard')) boards++
-        if (started) queries++
-        if (text.startsWith('update "predictions"')) settlement = true
-        if (text.startsWith('insert into "predictions"') || text.startsWith('insert into "balls"'))
-          measured = true
-        const result = Reflect.apply(target, receiver, args)
-        if (text.endsWith('for update') && started)
-          return result.then((value: unknown) => {
-            lock = performance.now() - at
-            return value
-          })
-        if (text === 'commit' && measured) {
-          return result.then((value: unknown) => {
-            transactions.push({ queries, duration: performance.now() - started, lock, settlement })
-            started = 0
-            return value
-          })
-        }
-        return result
-      },
-    })
-  })
-  function summary(rows: typeof transactions) {
-    return {
-      count: rows.length,
-      calls: distribution(rows.map((t) => t.queries)),
-      transactionMs: distribution(rows.map((t) => t.duration)),
-      lockReadMs: distribution(rows.map((t) => t.lock)),
-    }
-  }
-  return () => ({
-    connections,
-    waiting,
-    boards,
-    ordinary: summary(transactions.filter((t) => !t.settlement)),
-    settlement: summary(transactions.filter((t) => t.settlement)),
-  })
-}
+type Window = NonNullable<LiveScore['predictionWindow']>
+export const windowKey = ({ gameId, innings, over }: Window) => [gameId, innings, over].join('-')
 
 export async function players(db: Cluster['db'], key: string, count: number) {
   const fans = await db
@@ -102,13 +37,17 @@ export async function players(db: Cluster['db'], key: string, count: number) {
   )
 }
 
-export async function predictionLoad(c: Cluster, origins: string[]) {
-  const tokens = await c.players(50)
+export async function predictionLoad(
+  c: Cluster,
+  origins: string[],
+  tokens: string[],
+  views?: Awaited<ReturnType<typeof viewers>>,
+) {
   const requests: Promise<void>[] = []
   const latencies: number[] = []
   const windows = new Set<string>()
   let failed = 0
-  async function submit(window: NonNullable<LiveScore['predictionWindow']>, i: number) {
+  async function submit(window: Window, i: number) {
     const { gameId, innings, over } = window
     // Half the crowd responds immediately. The other half overlaps the next
     // writer tick, except for the short window before a new game's first ball.
@@ -131,24 +70,40 @@ export async function predictionLoad(c: Cluster, origins: string[]) {
     assert.equal(result.status, 'pending')
     latencies.push(performance.now() - start)
   }
-  function offer() {
-    const window = c.fans[0]!.receipts.at(-1)?.ball.after?.predictionWindow
-    if (!window) return
-    const key = JSON.stringify(window)
-    if (windows.has(key)) return
-    windows.add(key)
-    for (let i = 0; i < tokens.length; i++)
-      requests.push(
-        submit(window, i).catch(() => {
+  let last = 0
+  function track(work: Promise<unknown>) {
+    requests.push(
+      work.then(
+        () => {},
+        () => {
           failed++
-        }),
-      )
+        },
+      ),
+    )
+  }
+  function offer() {
+    const ball = c.fans[0]!.receipts.at(-1)?.ball
+    if (!ball || ball.seq === last) return
+    last = ball.seq
+    if (views) track(views.onBall(last))
+    const scored = (ball.overEnded || ball.inningsEnded) && windows.has(windowKey(ball))
+    const window = ball.after?.predictionWindow
+    const open = window && !windows.has(windowKey(window))
+    if (open) windows.add(windowKey(window))
+    for (let i = 0; i < tokens.length; i++) {
+      const read = scored && views?.refresh(ball, i)
+      // Predict waits for the new game's initial board before enabling picks.
+      if (open) track(read ? read.then(() => submit(window, i)) : submit(window, i))
+      else if (read) track(read)
+    }
   }
   const timer = setInterval(offer, 10)
   async function verify() {
     clearInterval(timer)
     await Promise.all(requests)
     assert.equal(failed, 0)
+    assert.equal(windows.size, 9)
+    assert.equal(latencies.length, 450)
     const { rows } = await c.pool.query(
       'select status, count(*)::int as n from predictions group by status order by status',
     )

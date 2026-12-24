@@ -19,6 +19,7 @@ npm.cmd run test:live
 npm.cmd run test:ws50
 npm.cmd run test:distributed
 npm.cmd run test:predictions
+npm.cmd run test:viewers
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
 npm.cmd run test:e2e
 ```
@@ -183,6 +184,14 @@ All 450 submissions succeeded across nine windows. At the cutoff 350 picks had s
 The writer used one connection with no observed queue. Its slowest locking read took 13.79 ms. The 42 ordinary transactions used 11 calls and took a median 23.62 ms. Eight closing transactions took a median 27.24 ms and used 13 calls, or 16 at rollover. Counts include transaction control, the fixture savepoint and a single call for local timeouts. Times cover BEGIN through acknowledged COMMIT. One closing over had no picks.
 
 `test:timing` peaked at 2,518.02 ms across 30 intervals. `test:mixed` matched 1,643 receipts including 12 replays and peaked at 2,515.26 ms. At sequence 252 the database deadline was 4,500 ms late while the monotonic acknowledgement gap measured 2,503.60 ms. The discrepancy is unexplained. `test:ws50` matched all 1,900 receipts including 60 replays, with a maximum catch-up of 39.59 ms. The distributed recovery and Redis outage phases matched 2,164 and 30 receipts respectively.
+
+### Comparing prediction traffic
+
+Use `npm.cmd run test:distributed -- --stable` for just the distributed control and alternate it with `npm.cmd run test:predictions`. Both prepare 50 accounts and run the same probes after prefill and socket startup. The normal `test:distributed` command still includes recovery and Redis failure checks. Keep other tests idle during measurements.
+
+Each run reports all 2,500 live receipts, including the first delivery. The per-sequence trace marks closing deliveries and ticks targeted by delayed submissions, including the corresponding ticks in the control. PostgreSQL and Redis hint arrival and the end of dispatch are relative to the pre-COMMIT sample on a host monotonic clock checked over IPC. The watermark and history timings split pool acquisition from driver round trips. Locking reads include execution and transport. Waiter counts are sampled at checkout. The event loop histogram samples at 10 ms. Startup lateness is separate from the 49 acknowledgement intervals.
+
+`test:viewers` adds browser request patterns to the same nine windows. Fifty signed-in viewers open Predict, refresh their own results after settlement and wait for the new game's board before posting. Two extra guests reconnect on opposite hubs from 248 through 250 and check the reset. The driver validates private buckets, awards, guest responses, live deliveries and replay separately. These are HTTP and WebSocket clients. Playwright covers rendering and response races.
 
 ### Controlled failures
 

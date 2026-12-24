@@ -19,7 +19,15 @@ withLoopbackApi(async (origin, db) => {
   const steady = Array.from({ length: 50 }, () => new Fan(since))
   const returning = breaks.map(() => new Fan(since))
   const fans = [...steady, ...returning]
-  const commits: { seq: number; ack: number; lateness: number; lockRead: number }[] = []
+  const commits: {
+    seq: number
+    ack: number
+    lateness: number
+    lockRead: number
+    wall: number
+    db: number
+    due: number
+  }[] = []
   const stop = new AbortController()
   const lag = monitorEventLoopDelay({ resolution: 10 })
   let snapshots = 0
@@ -102,6 +110,9 @@ withLoopbackApi(async (origin, db) => {
           commits.push({
             seq: result.seq,
             ack: performance.now(),
+            wall: Date.now(),
+            db: result.at.getTime(),
+            due: result.at.getTime() + result.waitMs,
             lateness: result.delayMs,
             lockRead: result.lockReadMs!,
           })
@@ -156,6 +167,19 @@ withLoopbackApi(async (origin, db) => {
       missing += ledger.filter((b) => !seen.has(b.seq)).length
     }
     const gaps = commits.slice(1).map((c, i) => c.ack - commits[i]!.ack)
+    // Only the first deadline belongs to prefill. Compare subsequent
+    // PostgreSQL samples with persisted facts and both clocks on the host.
+    const clocks = commits.slice(1).map((c, i) => {
+      const previous = commits[i]!
+      return {
+        seq: c.seq,
+        late: c.lateness,
+        dbGap: c.db - previous.db,
+        wallGap: c.wall - previous.wall,
+        ackGap: gaps[i],
+        dueError: c.db - c.lateness - previous.due,
+      }
+    })
     const overThreeSeconds = gaps.filter((ms) => ms > 3000).length
     console.log(
       JSON.stringify({
@@ -180,10 +204,13 @@ withLoopbackApi(async (origin, db) => {
         maxAttemptMs: Math.max(...attempts),
         maxLockReadMs: Math.max(...commits.map((c) => c.lockRead)),
         maxLatenessMs: Math.max(...commits.map((c) => c.lateness)),
+        clocks,
         maxLoopDelayMs: lag.max / 1e6,
       }),
     )
     assert(snapshots > 0 && histories > 0 && acquisition.length === attempts.length)
+    assert(commits.every((c, i) => Date.parse(ledger[i]!.createdAt) === c.db))
+    assert(clocks.every((c) => c.dueError === 0))
     assert.equal(
       missing + duplicates + outOfOrder + invalid + unexpectedCloses + failed + overThreeSeconds,
       0,

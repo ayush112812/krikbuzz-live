@@ -10,10 +10,22 @@ import { compare, type Commit } from './measurement.js'
 import { outage } from './outage.js'
 import { recovery } from './recovery.js'
 import { completeSession } from './session.js'
-import { observePool, predictionLoad } from './prediction-load.js'
+import { clock, observePool } from './probes.js'
+import { predictionLoad, windowKey } from './prediction-load.js'
+import { viewers } from './viewers.js'
 
-async function stable(measure: boolean) {
+async function stable(loaded: boolean, browsing: boolean) {
+  const started = clock()
   const c = await cluster()
+  c.pool.options.max = 1
+  const beats: {
+    seq: number
+    before: number
+    db: number
+    due: number
+    wall: number
+    late: number
+  }[] = []
   const stop = new AbortController()
   // Align the first 30 deliveries with the single-hub benchmark and keep all
   // 50 clients live through the rollover for another 20 consecutive deliveries.
@@ -24,13 +36,15 @@ async function stable(measure: boolean) {
   let simulator: Promise<void> | undefined
   let writerFailures = 0
   let timeouts = 0
+  let views: Awaited<ReturnType<typeof viewers>> | undefined
   let load: Awaited<ReturnType<typeof predictionLoad>> | undefined
   try {
     await prefill(c.db, since)
     await c.pool.query('UPDATE matches SET publish_after=latest_seq')
+    const prefilled = clock()
     const [a, b, publisher] = await Promise.all([
-      c.worker('A', { measure }),
-      c.worker('B', { measure }),
+      c.worker('A'),
+      c.worker('B'),
       c.worker('publisher'),
     ])
     assert.notEqual(a.pid, b.pid)
@@ -49,20 +63,33 @@ async function stable(measure: boolean) {
         writer: process.pid,
       }),
     )
-    const writer = measure ? observePool(c.pool) : undefined
-    if (measure)
-      load = await predictionLoad(
-        c,
-        hubs.map((h) => h.origin),
-      )
+    const tokens = await c.players(50)
+    for (const hub of hubs) {
+      const sent = clock()
+      const reply = await hub.status('start')
+      assert(reply.clock && reply.clock >= sent && reply.clock <= clock(), 'Worker clock mismatch')
+    }
+    const writer = observePool(c.pool)
+    const origins = hubs.map((h) => h.origin)
+    if (browsing) views = await viewers(origins, tokens, since)
+    if (loaded) load = await predictionLoad(c, origins, tokens, views)
+    const ready = clock()
     simulator = runSimulator(async () => {
       try {
-        const { result, before } = await matchTransaction(c.db, async (tx) => {
+        const { result, before, host } = await matchTransaction(c.db, async (tx) => {
           const result = await advanceMatch(tx, 'demo', 'auto')
-          return { result, before: performance.now() }
+          return { result, host: clock(), before: performance.now() }
         })
         if (result.kind === 'committed') {
           commits.push({ seq: result.seq, before, ack: performance.now() })
+          beats.push({
+            seq: result.seq,
+            before: host,
+            db: result.at.getTime(),
+            due: result.at.getTime() + result.waitMs,
+            wall: Date.now(),
+            late: result.delayMs,
+          })
           if (commits.length === count) stop.abort()
         } else if (result.kind !== 'waiting') writerFailures++
         return result
@@ -78,6 +105,7 @@ async function stable(measure: boolean) {
       'Stable run did not reach the final delivery',
     )
     await delay(1500)
+    const writerMetrics = writer.report()
     const ledger = await readBallBatch(c.db, 'demo', since, through)
     assert.deepEqual(
       commits.map((t) => t.seq),
@@ -85,23 +113,83 @@ async function stable(measure: boolean) {
     )
     const progress = await c.progress()
     assert.equal(progress.latest, through)
-    const statuses = await Promise.all(hubs.map((h) => h.status()))
-    if (load && writer) {
-      const metrics = statuses.map(
-        (s) => (s as typeof s & { metrics: ReturnType<typeof writer> }).metrics,
+    const times = new Map(commits.map((t) => [t.seq, t]))
+    const browsingReport = await views?.verify(ledger, times)
+    if (views)
+      await eventually(
+        async () => (await a.status()).active === 25 && (await b.status()).active === 25,
       )
-      const traffic = await load.verify()
-      console.log(JSON.stringify({ traffic, writer: writer(), hubs: metrics }))
-      assert.equal(
-        metrics.reduce((total, m) => total + m.ordinary.count, 0),
-        traffic.posts,
-      )
-      assert.equal(writer().ordinary.count + writer().settlement.count, count)
+    const statuses = await Promise.all(hubs.map((h) => h.status('report')))
+    const metrics = statuses.map(({ metrics }) => {
+      assert(metrics)
+      return metrics
+    })
+    const traffic = await load?.verify()
+    console.log(
+      JSON.stringify({
+        traffic,
+        browsingReport,
+        writer: writerMetrics,
+        hubs: metrics.map(({ trace, ...report }) => ({
+          ...report,
+          traces: Object.keys(trace).length,
+        })),
+      }),
+    )
+    assert.equal(
+      metrics.reduce((total, m) => total + m.ordinary.count, 0),
+      traffic?.posts ?? 0,
+    )
+    assert.equal(writerMetrics.ordinary.count + writerMetrics.settlement.count, count)
+    // Mark the same ticks in the unloaded control. Delayed submissions start
+    // 2,450 ms after a window opens, except for a new game's first over.
+    const seen = new Set<string>()
+    const bursts = new Set<number>()
+    for (const ball of ledger) {
+      const window = ball.after?.predictionWindow
+      if (!window || window.over === 1) continue
+      const key = windowKey(window)
+      if (seen.has(key)) continue
+      bursts.add(ball.seq + 1)
+      seen.add(key)
     }
+    console.log(
+      JSON.stringify({
+        prefillMs: prefilled - started,
+        startupMs: ready - prefilled,
+        beats: beats.map((beat, i) => {
+          const previous = beats[i - 1]
+          const ball = ledger[i]!
+          const { seq, before } = beat
+          const commit = commits[i]!
+          return {
+            seq,
+            late: beat.late,
+            dbGap: previous && beat.db - previous.db,
+            wallGap: previous && beat.wall - previous.wall,
+            dueError: previous && beat.db - beat.late - previous.due,
+            ackGap: i ? commit.ack - commits[i - 1]!.ack : null,
+            closing: ball.overEnded || ball.inningsEnded,
+            burst: bursts.has(seq),
+            bracket: commit.ack - commit.before,
+            hubs: metrics.map((m, j) => {
+              const t = m.trace[seq]!
+              return {
+                pg: t.postgres && t.postgres - before,
+                redis: t.redis && t.redis - before,
+                watermark: t.watermark,
+                batch: t.batch,
+                sent: t.dispatched && t.dispatched - before,
+                upper: distribution(groups[j]!.map((f) => f.receipts[i]!.at - commit.before)),
+              }
+            }),
+          }
+        }),
+      }),
+    )
     const worker = await publisher.status()
     await Promise.all(c.fans.map((f) => f.disconnect()))
     const complete = c.fans.filter((f) => completeSession(f, since, through)).length
-    const times = new Map(commits.map((t) => [t.seq, t]))
     const all = compare(c.fans, ledger, times)
     const parts = groups.map((group) => compare(group, ledger, times))
     const intervals = commits.slice(1).map((t, i) => t.ack - commits[i]!.ack)
@@ -143,6 +231,14 @@ async function stable(measure: boolean) {
       }),
     )
     assert.equal(complete, 50)
+    assert.equal(postgresTimeouts, 0)
+    assert(
+      beats.every(
+        (beat, i) =>
+          Date.parse(ledger[i]!.createdAt) === beat.db &&
+          (i === 0 || beat.db - beat.late === beats[i - 1]!.due),
+      ),
+    )
     assert(all.passed && parts.every((part) => part.passed))
     assert.equal(
       errors + unexpectedCloses + writerFailures + readFailures + redisErrors + worker.failures,
@@ -157,6 +253,7 @@ async function stable(measure: boolean) {
     )
     assert(intervals.every((t) => t > 0 && t <= 3000))
   } finally {
+    views?.stop()
     load?.stop()
     stop.abort()
     await simulator
@@ -165,9 +262,10 @@ async function stable(measure: boolean) {
 }
 
 try {
-  const measure = process.argv.includes('--predictions')
-  await stable(measure)
-  if (!measure) {
+  const browsing = process.argv.includes('--viewers')
+  const loaded = process.argv.includes('--predictions') || browsing
+  await stable(loaded, browsing)
+  if (!loaded && !process.argv.includes('--stable')) {
     await recovery()
     await outage()
   }

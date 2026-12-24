@@ -6,7 +6,7 @@ import type { HubStatus } from '../../server/src/realtime.js'
 import { createStorage, openPool } from '../../server/src/storage.js'
 import { fixture, verifyDatabase } from '../fixture.js'
 import type { Setup } from './cluster.js'
-import { observePool } from './prediction-load.js'
+import { clock, observePool } from './probes.js'
 
 // IPC exists only in the isolated fixture. No HTTP controls or public diagnostics.
 async function launch(options: Setup) {
@@ -35,7 +35,7 @@ async function launch(options: Setup) {
     return
   }
   const storage = createStorage(config)
-  const metrics = options.measure ? observePool(storage.db.$client) : undefined
+  let metrics: ReturnType<typeof observePool> | undefined
   storage.db.$client.options.options = search
   storage.db.$client.options.application_name = schema + '_' + role
   await verifyDatabase(storage.db.$client)
@@ -53,8 +53,17 @@ async function launch(options: Setup) {
       status: (read) => {
         status = read
       },
-      redisHint: (seq) => !options.drop?.includes(seq),
-      async dispatch() {
+      hint: (seq) => {
+        metrics?.hint(seq)
+        return true
+      },
+      redisHint: (seq) => {
+        metrics?.redis(seq)
+        return !options.drop?.includes(seq)
+      },
+      dispatched: (seq) => metrics?.dispatched(seq),
+      async dispatch(since) {
+        metrics?.dispatch(since + 1)
         if (fail) {
           fail = false
           throw new Error('Interrupted history read')
@@ -74,7 +83,12 @@ async function launch(options: Setup) {
         corked = true
       }
       if (command === 'uncork') slow?.uncork()
-      process.send!({ ...status(), metrics: metrics?.() })
+      if (command === 'start') metrics ??= observePool(storage.db.$client)
+      process.send!({
+        ...status(),
+        clock: clock(),
+        metrics: command === 'report' ? metrics?.report() : undefined,
+      })
     })
     process.once('disconnect', () => void app.close())
     process.send!({ pid: process.pid, origin })
