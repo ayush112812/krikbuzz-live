@@ -21,6 +21,7 @@ npm.cmd run test:ws50
 npm.cmd run test:distributed
 npm.cmd run test:predictions
 npm.cmd run test:viewers
+npm.cmd run test:combined
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
 npm.cmd run test:e2e
 ```
@@ -245,6 +246,28 @@ The distributed fault phases matched 2,164 receipts including 135 replays and al
 The standalone timing and mixed runs peaked at 2,555.33 and 2,541.83 ms over 30 intervals each. The mixed run delivered 1,643 receipts including 12 replays. At 252 the deadline was 10 ms late. PostgreSQL, host wall and monotonic intervals were 2,484 / 2,483 / 2,483.51 ms. All stored delivery timestamps and subsequent deadlines agreed with the writer. The earlier 4,500 ms anomaly did not recur. The original report lacks paired clock samples for the preceding tick.
 
 The single-hub check delivered all 1,900 receipts including 60 replays. Ten clients reconnected across rollover in at most 94.93 ms. The separate reconnect script resumed through 5 and received 6 live. Its first tick started 4,999 ms after the initial fixture deadline, before any steady interval.
+
+### Chat alongside predictions
+
+On Windows loopback with Node 24.24.0 and npm 11.21.3, the same browser-pattern workload ran on the prior server (`ffea6a2`), with chat available but idle (`test:viewers`) and with active chat (`test:combined`). Each run used 25 stable sockets per hub for deliveries 218–267, plus two guest reconnects across hubs, 450 predictions and 350 authenticated result refreshes. Times in ms use the existing pre-COMMIT upper bound and all 2,500 stable receipts per run.
+
+| Workload          | Median |   p95 |   p99 |   Max | Largest simulator interval |
+| ----------------- | -----: | ----: | ----: | ----: | -------------------------: |
+| Prior viewers     |  16.68 | 30.89 | 44.48 | 46.68 |                    2545.92 |
+| Viewers           |  10.84 | 24.01 | 39.86 | 42.15 |                    2534.92 |
+| Viewers with chat |  14.87 | 26.83 | 36.09 | 47.69 |                    2564.22 |
+
+All three runs had zero missing, duplicate, invalid, inverted or one-second receipts. No unexpected closes, delivery read or writer failures, PostgreSQL timeouts, Redis errors or publisher failures were reported. The active run had zero chat read failures. Its maximum was 5.54 ms above the idle control. The prior server's maximum fell between them. A single sequential run per setting cannot distinguish scheduling noise from a small change in overhead.
+
+Six simultaneous chat attempts followed each of the first 49 commits. Injected reviews used 80–540 ms delays, seven 1,450 ms slow approvals and four requests that exceeded the four-second deadline. Each hub started 147 reviews. Peak active reviews were 3 and 4, with zero queued or saturated. Of 294 attempts, 281 committed, nine returned 422 and four returned 503. Every stable socket received the 281 committed messages once in database order. The two guests read 12 and 13 rows on recovery and each assembled the full conversation after deduplication.
+
+| Chat timing in ms                           | Median |    p95 |     p99 |     Max |
+| ------------------------------------------- | -----: | -----: | ------: | ------: |
+| Send to parsed 201, 281 requests            | 376.90 | 651.26 | 1485.67 | 1595.42 |
+| Send to socket receipt, 14,050 observations | 380.46 | 656.53 | 1489.87 | 1599.33 |
+| Socket receipt relative to parsed 201       |   3.98 |   5.37 |    8.47 |  191.37 |
+
+PostgreSQL acquisition p95 / maximum was 68.40 / 198.64 ms on A, 68.62 / 174.57 on B and 0.18 / 0.26 on the writer. Each API peaked at five PostgreSQL sessions including the reserved delivery session. Event-loop delay p99 / maximum was 20.69 / 25.17 ms on A, 20.76 / 25.30 on B and 20.73 / 29.69 on the writer. The simulator, clients and driver share the writer process. These local measurements do not cover deployed transport or real provider latency.
 
 ### Controlled failures
 

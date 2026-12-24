@@ -12,9 +12,10 @@ import { recovery } from './recovery.js'
 import { completeSession } from './session.js'
 import { clock, observePool } from './probes.js'
 import { predictionLoad, windowKey } from './prediction-load.js'
+import { chatLoad } from './chat-load.js'
 import { viewers } from './viewers.js'
 
-async function stable(loaded: boolean, browsing: boolean) {
+async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
   const started = clock()
   const c = await cluster()
   c.pool.options.max = 1
@@ -43,8 +44,8 @@ async function stable(loaded: boolean, browsing: boolean) {
     await c.pool.query('UPDATE matches SET publish_after=latest_seq')
     const prefilled = clock()
     const [a, b, publisher] = await Promise.all([
-      c.worker('A'),
-      c.worker('B'),
+      c.worker('A', { chat }),
+      c.worker('B', { chat }),
       c.worker('publisher'),
     ])
     assert.notEqual(a.pid, b.pid)
@@ -71,7 +72,8 @@ async function stable(loaded: boolean, browsing: boolean) {
     }
     const writer = observePool(c.pool)
     const origins = hubs.map((h) => h.origin)
-    if (browsing) views = await viewers(origins, tokens, since)
+    const conversation = chat ? chatLoad(c, origins, tokens) : undefined
+    if (browsing) views = await viewers(origins, tokens, since, chat)
     if (loaded) load = await predictionLoad(c, origins, tokens, views)
     const ready = clock()
     simulator = runSimulator(async () => {
@@ -91,6 +93,7 @@ async function stable(loaded: boolean, browsing: boolean) {
             late: result.delayMs,
           })
           if (commits.length === count) stop.abort()
+          else conversation?.offer(commits.length)
         } else if (result.kind !== 'waiting') writerFailures++
         return result
       } catch (error) {
@@ -114,6 +117,7 @@ async function stable(loaded: boolean, browsing: boolean) {
     const progress = await c.progress()
     assert.equal(progress.latest, through)
     const times = new Map(commits.map((t) => [t.seq, t]))
+    const chatReport = await conversation?.verify()
     const browsingReport = await views?.verify(ledger, times)
     if (views)
       await eventually(
@@ -125,9 +129,26 @@ async function stable(loaded: boolean, browsing: boolean) {
       return metrics
     })
     const traffic = await load?.verify()
+    const moderation = statuses.map((s) => s.moderation)
+    const chatReadFailures = statuses.reduce((n, s) => n + s.matches.demo!.chat.failures, 0)
+    assert.equal(chatReadFailures, 0)
+    if (chat) {
+      assert.equal(
+        moderation.reduce((n, m) => n + m!.started, 0),
+        294,
+      )
+      assert.equal(
+        moderation.reduce((n, m) => n + m!.timedOut, 0),
+        4,
+      )
+      assert(moderation.every((m) => m && !m.queued && !m.saturated && !m.active && m.peak <= 6))
+    }
     console.log(
       JSON.stringify({
         traffic,
+        chatReport,
+        chatReadFailures,
+        moderation: chat ? moderation : undefined,
         browsingReport,
         writer: writerMetrics,
         hubs: metrics.map(({ trace, ...report }) => ({
@@ -262,9 +283,10 @@ async function stable(loaded: boolean, browsing: boolean) {
 }
 
 try {
-  const browsing = process.argv.includes('--viewers')
+  const chat = process.argv.includes('--chat')
+  const browsing = chat || process.argv.includes('--viewers')
   const loaded = process.argv.includes('--predictions') || browsing
-  await stable(loaded, browsing)
+  await stable(loaded, browsing, chat)
   if (!loaded && !process.argv.includes('--stable')) {
     await recovery()
     await outage()

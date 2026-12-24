@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import { buckets, leaderboardResponse, predictionPoints, type PublicBall } from '@krikbuzz/shared'
 import { join, received } from './cluster.js'
+import { recoverChat } from './chat-load.js'
 import { Fan } from './fan.js'
 import { distribution } from './loopback.js'
 import { compare, type Commit } from './measurement.js'
@@ -8,8 +9,9 @@ import { completeSession } from './session.js'
 
 // Keep the 50 signed-in sockets live throughout. Two extra guest tabs cross
 // hubs during the game reset, when picks and personal refreshes overlap.
-export async function viewers(origins: string[], tokens: string[], since: number) {
+export async function viewers(origins: string[], tokens: string[], since: number, chat = false) {
   const guests = origins.map(() => new Fan(since))
+  const recovery = new Map<Fan, Awaited<ReturnType<typeof recoverChat>>>()
   const initial: number[] = []
   const refresh: number[] = []
   const guestReads: number[] = []
@@ -54,6 +56,7 @@ export async function viewers(origins: string[], tokens: string[], since: number
     const origin = origins[i]!
     const guest = guests[seq === since ? i : 1 - i]!
     await join([guest], origin, seq)
+    if (chat && seq === gap.through) recovery.set(guest, await recoverChat(origin, guest))
     const board = await read(origin, seq)
     assert.deepEqual(board.leaderboard, [])
     assert.equal(board.gameId, seq === since ? 1 : 2)
@@ -89,12 +92,24 @@ export async function viewers(origins: string[], tokens: string[], since: number
       )
       assert(live.passed && replay.passed)
       for (const guest of guests) {
+        if (chat) {
+          const backfill = recovery.get(guest)!
+          assert(backfill.length > 0)
+          const messages = new Map(
+            [...guest.chat.map((r) => r.message), ...backfill].map((m) => [m.id, m.position]),
+          )
+          assert.deepEqual(
+            [...messages.values()].sort((a, b) => a - b),
+            Array.from({ length: 281 }, (_, i) => i + 1),
+          )
+        }
         assert(completeSession(guest, since, ledger.at(-1)!.seq, [gap]))
         assert(guest.boards.some((b) => b.gameId === 1 && b.leaderboard?.length === 50))
         assert(guest.boards.some((b) => b.gameId === 2 && b.leaderboard?.length === 50))
       }
       assert.equal(refresh.length, 350)
       return {
+        recoveredChat: chat ? [...recovery.values()].map((rows) => rows.length) : undefined,
         initialMs: distribution(initial),
         results: refresh.length,
         resultMs: distribution(refresh),
