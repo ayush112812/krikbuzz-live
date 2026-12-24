@@ -24,7 +24,8 @@ export async function submitPrediction(
   expectedGame?: number,
 ) {
   return matchTransaction(db, async (tx) => {
-    // At READ COMMITTED, FOR UPDATE returns the new row if a tick won the lock.
+    // Keep the writer in the same exclusive queue. Continuous shared readers
+    // can starve it. READ COMMITTED returns the new row if a tick won the lock.
     const [state] = await tx
       .select({
         gameId: matches.currentGameId,

@@ -11,6 +11,7 @@ import {
   submitPrediction,
 } from '../../server/src/predictions.js'
 import { predictions, users } from '../../server/src/schema.js'
+import { runSimulator } from '../../server/src/simulator.js'
 import { advanceMatch, intervalMs } from '../../server/src/writer.js'
 import { isolatedMatch } from '../match-fixture.js'
 
@@ -18,14 +19,14 @@ let match: Awaited<ReturnType<typeof isolatedMatch>>
 let due: number
 let seq: number
 let ids: string[]
-async function start(seed = 1) {
+async function start(seed = 1, fansNeeded: number = buckets.length) {
   match = await isolatedMatch(seed)
   due = Date.now() + 60000
   seq = 0
   const fans = await match.db
     .insert(users)
     .values(
-      buckets.map(() => ({
+      Array.from({ length: fansNeeded }, () => ({
         email: randomUUID() + '@example.com',
         name: 'Fan',
         passwordHash: 'unused',
@@ -46,6 +47,114 @@ function pick(over: number, innings: 1 | 2 = 1, bucket: Bucket = '0-5', gameId =
   return submitPrediction(match.db, 'demo', ids[0]!, { innings, over, bucket }, gameId)
 }
 const first = { innings: 1, over: 1, bucket: '0-5' } as const
+
+async function waiter(pid: unknown) {
+  // The holder is still in its transaction. Observe the actual conflicting
+  // backend before allowing it to commit, without using sleep as a barrier.
+  await expect
+    .poll(
+      async () =>
+        (
+          await match.pool.query(
+            'select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))',
+            [pid],
+          )
+        ).rowCount,
+      { interval: 10, timeout: 650 },
+    )
+    .toBeGreaterThan(0)
+}
+
+it('queues distinct fans at the cutoff and accepts both after the first commits', async () => {
+  await start()
+  let second!: ReturnType<typeof pick>
+  await match.db.transaction(async (tx) => {
+    const { rows } = await tx.execute(sql`select pg_backend_pid() as pid`)
+    expect(await submitPrediction(tx, 'demo', ids[0]!, first)).toMatchObject({ status: 'pending' })
+    second = submitPrediction(match.db, 'demo', ids[1]!, first)
+    await waiter(rows[0]!.pid)
+    expect(await match.db.select().from(predictions)).toHaveLength(0)
+  })
+  expect(await second).toMatchObject({ status: 'pending' })
+  expect(await pick(1)).toBe('duplicate')
+  expect(await match.db.select().from(predictions)).toHaveLength(2)
+})
+
+it('lets a waiting duplicate commit after rollback of the first pick', async () => {
+  await start()
+  let duplicate!: ReturnType<typeof pick>
+  await expect(
+    match.db.transaction(async (tx) => {
+      const { rows } = await tx.execute(sql`select pg_backend_pid() as pid`)
+      await submitPrediction(tx, 'demo', ids[0]!, first)
+      duplicate = pick(1)
+      await waiter(rows[0]!.pid)
+      throw new Error('Rollback fixture')
+    }),
+  ).rejects.toThrow('Rollback fixture')
+  expect(await duplicate).toMatchObject({ status: 'pending' })
+  expect(await match.db.select().from(predictions)).toHaveLength(1)
+})
+
+it('makes progress through settlement while two full pools continuously submit picks', async () => {
+  await start(1, 60)
+  const a = match.connect()
+  const b = match.connect()
+  // Three HTTP sessions per hub with a listener and one dispatch slot.
+  a.options.max = b.options.max = 3
+  const hubs = [drizzle(a), drizzle(b)]
+  let requests = 0
+  let accepted = 0
+  const stop = new AbortController()
+  const ticks: { at: number; requests: number; seq: number }[] = []
+  let failures = 0
+  let over = 1
+  async function stream(i: number) {
+    let user = i
+    while (!stop.signal.aborted) {
+      const result = await submitPrediction(hubs[i % 2]!, 'demo', ids[user]!, { ...first, over }, 1)
+      if (typeof result !== 'string') accepted++
+      else if (result !== 'duplicate' && result !== 'closed') throw new Error('Missing match')
+      requests++
+      user = (user + 6) % ids.length
+    }
+  }
+  const traffic = Promise.allSettled(Array.from({ length: 6 }, (_, i) => stream(i)))
+  const deadline = setTimeout(() => stop.abort(), 24000)
+  try {
+    await expect.poll(() => accepted, { interval: 10 }).toBeGreaterThanOrEqual(12)
+    await runSimulator(async () => {
+      const step = await advanceMatch(match.db, 'demo', 'auto').catch((error: unknown) => {
+        failures++
+        throw error
+      })
+      if (step.kind === 'committed') {
+        ticks.push({ at: performance.now(), requests, seq: step.seq })
+        over = 2
+        if (step.seq === 7) stop.abort()
+      }
+      return step
+    }, stop.signal)
+  } finally {
+    clearTimeout(deadline)
+    stop.abort()
+    const results = await traffic
+    await Promise.all([a.end(), b.end()])
+    expect(results.map((r) => r.status)).toEqual(Array(6).fill('fulfilled'))
+  }
+  expect(failures).toBe(0)
+  expect(ticks.map((t) => t.seq)).toEqual([1, 2, 3, 4, 5, 6, 7])
+  const intervals = ticks.slice(1).map((tick, i) => tick.at - ticks[i]!.at)
+  console.log(JSON.stringify({ requests, accepted, maxGapMs: Math.max(...intervals) }))
+  for (const [i, tick] of ticks.slice(1).entries()) {
+    expect(intervals[i]!).toBeLessThanOrEqual(3000)
+    expect(tick.requests).toBeGreaterThan(ticks[i]!.requests)
+  }
+  const rows = await match.db.select().from(predictions)
+  expect(rows.filter((p) => p.over === 1).length).toBeGreaterThanOrEqual(12)
+  expect(rows.some((p) => p.over === 2)).toBe(true)
+  for (const p of rows) expect(p.status).toBe(p.over === 1 ? 'scored' : 'pending')
+}, 30000)
 
 it('guards strict picks and private reads, keeps guest ranks public and fails safely', async () => {
   await start()
@@ -136,19 +245,7 @@ it.each(['prediction', 'delivery'])(
       if (firstPick) expect(await predict(tx)).toMatchObject({ status: 'pending' })
       else expect(await tick(tx)).toMatchObject({ seq: 1 })
       blocked = firstPick ? tick(match.db) : predict(match.db)
-      // Observe the real waiter before releasing the winner. No sleep decides the race.
-      await expect
-        .poll(
-          async () =>
-            (
-              await match.pool.query(
-                'select 1 from pg_stat_activity where $1 = any(pg_blocking_pids(pid))',
-                [rows[0]!.pid],
-              )
-            ).rowCount,
-          { interval: 10, timeout: 650 },
-        )
-        .toBeGreaterThan(0)
+      await waiter(rows[0]!.pid)
     })
     if (firstPick) expect(await blocked).toMatchObject({ seq: 1 })
     else expect(await blocked).toBe('closed')
@@ -267,6 +364,23 @@ it('closes both twentieth overs, settles the old game and rejects delayed picks 
   })
   expect(await pick(1)).toBe('closed')
   expect(await pick(1, 1, '11+', 2)).toMatchObject({ gameId: 2, status: 'pending' })
+}, 30000)
+
+it('rechecks the game after waiting for a rollover and rejects an old game header', async () => {
+  await start(53)
+  await play(100)
+  let stale!: ReturnType<typeof pick>
+  await match.db.transaction(async (tx) => {
+    const { rows } = await tx.execute(sql`select pg_backend_pid() as pid`)
+    expect(await advanceMatch(tx, 'demo', 'auto', new Date(due + 100 * intervalMs))).toMatchObject({
+      seq: 101,
+    })
+    stale = pick(1, 1, '11+', 1)
+    await waiter(rows[0]!.pid)
+  })
+  expect(await stale).toBe('closed')
+  expect(await pick(1, 1, '6-10', 2)).toMatchObject({ gameId: 2, status: 'pending' })
+  expect(await match.db.select().from(predictions)).toHaveLength(1)
 }, 30000)
 
 it('scores truncated all-out and successful chase overs and voids unplayed overs', async () => {

@@ -193,6 +193,8 @@ Each run reports all 2,500 live receipts, including the first delivery. The per-
 
 `test:viewers` adds browser request patterns to the same nine windows. Fifty signed-in viewers open Predict, refresh their own results after settlement and wait for the new game's board before posting. Two extra guests reconnect on opposite hubs from 248 through 250 and check the reset. The driver validates private buckets, awards, guest responses, live deliveries and replay separately. These are HTTP and WebSocket clients. Playwright covers rendering and response races.
 
+The integration suite separately stresses the cutoff with six continuous submission loops across two pools and seven normal simulator ticks. This deliberately includes duplicate attempts. In a local `FOR SHARE` experiment, two writer statements timed out and the longest acknowledgement interval reached 5,181.80 ms. With `FOR UPDATE`, the same test completed 1,311 attempts, accepted 78 picks and peaked at 2,526.67 ms with no writer failures. Other cases use PostgreSQL waiters to check distinct fans, duplicate rollback, both first-ball orderings and a stale game header queued during rollover.
+
 ### Controlled failures
 
 The reconnect phase uses accelerated deadlines with the actual transactional writer. Five clients moved from A to B across innings and back across a game change. After shutting down A, ten clients reconnected to B. Five stayed on B throughout and two new clients joined the restarted A. All 2,164 expected receipts matched, including 135 replays. The maximum catch-up time was 29.89 ms and the maximum live upper bound was 21.53 ms. The test verifies the expected server shutdown code on each affected connection.
