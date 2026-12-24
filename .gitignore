@@ -32,6 +32,9 @@ redis-data/
 *.sqlite*
 *.dump
 *.sql.gz
+*.backup
+*.pgdump
+*.crt
 .vscode/
 .idea/
 .cache/

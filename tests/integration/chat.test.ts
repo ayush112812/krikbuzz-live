@@ -133,6 +133,9 @@ it('checks credentials, known matches and strict bodies before using allowance o
 it('fails closed without a provider, on invalid output, errors, timeouts and saturation', async () => {
   const absent = await setup()
   try {
+    const history = await absent.app.inject('/api/matches/demo/chat')
+    expect(history.statusCode).toBe(200)
+    expect(history.headers['x-chat-mode']).toBe('read-only')
     expect((await absent.send({ text: 'Hello' })).statusCode).toBe(503)
     expect((await readChat(absent.match.db, 'demo')).messages).toHaveLength(0)
   } finally {

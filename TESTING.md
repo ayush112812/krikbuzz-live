@@ -35,9 +35,19 @@ Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. T
 (Invoke-WebRequest http://127.0.0.1:5173/api/ready).Content
 ```
 
+## Local production rehearsal
+
+Use `npm.cmd run test:production` from a clean working tree with the browser and Docker prerequisites in [operations](OPERATIONS.md). The rehearsal manages two temporary Compose projects independently of the development and integration databases. The public overlay can be validated separately using `config --quiet`. CI checks both configurations with disposable credentials. It does not deploy or run the production load test.
+
+The test checks empty and existing migrations, grants, seed preservation, a controlled account, redirect and path handling, same-origin session sharing, predictions, scoring and disabled chat. A loopback client and a separate edge container each exercise a shared twenty-attempt authentication window with changing forwarding headers. A signed-in fan tests the separate five-attempt chat allowance. The browser reconnects when its active API stops. A Redis interruption, simulator pause, full stack restart and restore to a fresh PostgreSQL volume are deliberate fault checks outside the normal timing window.
+
+The WSS probe runs on the Docker edge bridge. It has no database or Redis connection. PostgreSQL stamps the ball after the match lock, before scoring and commit. The receiver records milliseconds at frame arrival using the same Linux kernel wall clock. This includes transaction work. Timestamps have millisecond resolution and a wall-clock step would invalidate the comparison. Compare every receipt with the fixed HTTP ledger and check generation intervals separately. After 50 consecutive live deliveries, ten clients disconnect for 15 seconds, replay and receive two more live deliveries. API logs supply independent socket counts during the stable phase. One Docker stats sample describes resource usage at that instant. No WAN, physical device, CPU quota or public certificate is involved.
+
 ## Moderation checks
 
 `test:chat` selects moderation and chat cases already included in the unit and integration suites. They use injected decisions, synthetic HTTP responses and isolated local storage. The distributed outage phase checks that neither hub requests moderation when Redis is unavailable. Browser tests exercise the real API through the local Vite proxy. These tests measure integration behavior. They cannot establish model quality, account access, quotas or provider latency.
+
+The combined workload schedules six attempts per 2.5-second delivery, equivalent to about 144 reviews per minute if sustained. This is synthetic demand. Before enabling any paid moderator verify shared account capacity across both hubs, request and token limits, cost per review, concurrent use by other features, timeouts and enforced spending limits. Provider use needs separate authorization and live validation.
 
 The optional live check requires separate authorization for up to four inference requests. Keep `GROQ_API_KEY` in the ignored root `.env` and set `CHAT_MODERATION_PROVIDER=groq` and `CHAT_MODERATION_MODEL=openai/gpt-oss-20b` there. From the project root in PowerShell, only after approval, run
 

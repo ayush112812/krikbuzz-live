@@ -1,6 +1,6 @@
 import { signupRequest } from '@krikbuzz/shared'
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { readConfig } from './config.js'
+import { readStorageConfig } from './config.js'
 import { createAccount } from './accounts.js'
 import { openPool } from './storage.js'
 
@@ -18,7 +18,7 @@ async function run() {
     process.exitCode = 1
     return
   }
-  const pool = openPool(readConfig(process.env))
+  const pool = openPool(readStorageConfig(process.env))
   try {
     const user = await createAccount(drizzle(pool), input.data, role)
     if (!user) {

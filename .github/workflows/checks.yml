@@ -21,6 +21,11 @@ jobs:
       - run: npm test
       - run: npm run build
       - run: docker compose --profile test config --quiet
+      - name: Validate release and loopback Compose configurations without resolving values in logs
+        run: |
+          node ops/configure.mjs "$RUNNER_TEMP/.env.check" localhost ci
+          docker compose --env-file "$RUNNER_TEMP/.env.check" -p kbcheck -f compose.production.yaml -f compose.public.yaml --profile tools config --quiet
+          docker compose --env-file "$RUNNER_TEMP/.env.check" -p kbcheck -f compose.production.yaml -f compose.rehearsal.yaml --profile tools --profile checks config --quiet
       - run: docker compose --profile test up -d --wait postgres-test redis-test
       - name: Verify transactions, Redis publication and two-process recovery
         run: npm run test:integration

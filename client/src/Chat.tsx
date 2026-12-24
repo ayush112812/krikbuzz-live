@@ -33,6 +33,7 @@ function useConversation({ events, through, active, connection }: Props) {
   const [rows, setRows] = useState<ChatMessage[]>([])
   const [failed, setFailed] = useState(false)
   const [ready, setReady] = useState(false)
+  const [readOnly, setReadOnly] = useState<boolean | null>(null)
   const [retry, setRetry] = useState(0)
   const cursor = useRef<number | undefined>(undefined)
   const [gap, setGap] = useState<number | null>(null)
@@ -64,6 +65,8 @@ function useConversation({ events, through, active, connection }: Props) {
         const result = await fetch(path + query, { signal, cache: 'no-store' })
         if (!result.ok) throw new Error('Chat unavailable')
         const body = chatHistory.parse(await result.json())
+        signal.throwIfAborted()
+        setReadOnly(result.headers.get('X-Chat-Mode') === 'read-only')
         if (body.messages.some((m) => m.matchId !== 'demo')) throw new Error('Unexpected match')
         page = query ? merge(page, body.messages) : body.messages
         position = page.at(-1)?.position ?? position ?? 0
@@ -91,6 +94,7 @@ function useConversation({ events, through, active, connection }: Props) {
   }, [active, connection, retry, gap])
   return {
     messages,
+    readOnly,
     failed,
     ready,
     reload() {
@@ -225,7 +229,7 @@ function Composer({
 
 export function Chat(props: Props) {
   const { active, session, connected, gameId, openAccount } = props
-  const { messages, ready, failed, reload, accept } = useConversation(props)
+  const { messages, ready, failed, reload, accept, readOnly } = useConversation(props)
   const list = useRef<HTMLOListElement>(null)
   const [paused, setPaused] = useState<ChatMessage[] | null>(null)
   const [expired, setExpired] = useState(false)
@@ -270,7 +274,11 @@ export function Chat(props: Props) {
         >
           {!visible.length && !failed && (
             <li className="chat-empty">
-              {ready ? 'No messages yet. Start the conversation.' : 'Loading chat…'}
+              {ready
+                ? readOnly
+                  ? 'No messages yet.'
+                  : 'No messages yet. Start the conversation.'
+                : 'Loading chat…'}
             </li>
           )}
           {visible.map((item) => {
@@ -300,7 +308,11 @@ export function Chat(props: Props) {
           </button>
         )}
       </div>
-      {session ? (
+      {readOnly === null && (!failed || session) ? null : readOnly ? (
+        <p className="composer text-sm" role="status">
+          Chat is read-only while moderation is off.
+        </p>
+      ) : session ? (
         <Composer
           key={session.user.id}
           session={session}
@@ -313,7 +325,13 @@ export function Chat(props: Props) {
         />
       ) : (
         <div className="composer guest">
-          <p>{expired ? 'Session expired. Log in again.' : 'Join the conversation'}</p>
+          <p>
+            {expired
+              ? 'Session expired. Log in again.'
+              : failed
+                ? 'Chat unavailable'
+                : 'Join the conversation'}
+          </p>
           <button
             onClick={() => {
               setExpired(false)

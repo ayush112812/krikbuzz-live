@@ -9,15 +9,22 @@ const button = (page: Page, name: string) => page.getByRole('button', { name, ex
 const input = (page: Page) => page.getByRole('textbox', { name: 'Chat message' })
 const screenshot = (page: Page, name: string) =>
   page.screenshot({ path: '.cache/chat/' + name + '.png', fullPage: true })
-async function open(page: Page) {
+async function navigateToChat(page: Page) {
   await page.goto('/')
   const chat = button(page, 'Chat')
   await chat.focus()
   await page.keyboard.press('Enter')
+}
+async function open(page: Page) {
+  await navigateToChat(page)
   await expect(button(page, 'Log in to chat')).toBeVisible()
 }
 async function login(page: Page) {
   await button(page, 'Log in to chat').click()
+  await signup(page)
+  await expect(input(page)).toBeVisible()
+}
+async function signup(page: Page) {
   await button(page, 'Sign up').click()
   await page.getByLabel('Display name').fill('Mira')
   await page.getByLabel('Email address').fill(randomUUID() + '@example.com')
@@ -25,7 +32,6 @@ async function login(page: Page) {
   await button(page, 'Create account').click()
   await expect(page.getByRole('heading', { name: 'Welcome, Mira' })).toBeVisible()
   await page.keyboard.press('Escape')
-  await expect(input(page)).toBeVisible()
 }
 async function fan(page: Page, name: string) {
   const signup = await page.request.post('/api/auth/signup', {
@@ -45,6 +51,30 @@ async function send(page: Page, text: string) {
   await input(page).fill(text)
   await input(page).press('Enter')
 }
+
+test('keeps history visible and hides sending for guests and fans when moderation is off', async ({
+  page,
+  play,
+}) => {
+  await play()
+  const guest = await fan(page, 'Tara')
+  await guest('Earlier conversation')
+  await page.route('**/api/matches/demo/chat*', async (route) => {
+    const response = await route.fetch()
+    await route.fulfill({
+      response,
+      headers: { ...response.headers(), 'x-chat-mode': 'read-only' },
+    })
+  })
+  await navigateToChat(page)
+  await expect(page.getByText(/Chat is read-only/)).toBeVisible()
+  await expect(button(page, 'Log in to chat')).toHaveCount(0)
+  await button(page, 'Account').click()
+  await signup(page)
+  await expect(page.getByText('Earlier conversation')).toBeVisible()
+  await expect(page.getByText(/Chat is read-only/)).toBeVisible()
+  await expect(input(page)).toHaveCount(0)
+})
 
 test('reads as a guest, signs up, chats by keyboard and follows the score at five widths', async ({
   page,
@@ -153,13 +183,15 @@ test('merges live messages with a held snapshot and both acknowledgement orderin
     } else if (++posts === 1) await ack.promise
     await route.fulfill({ response })
   })
-  await open(page)
+  await navigateToChat(page)
   await loaded.promise
   await expect(page.getByText('Loading chat…')).toBeVisible()
+  await expect(button(page, 'Log in to chat')).toHaveCount(0)
   await guest('During history')
   await expect(page.getByText('During history')).toBeVisible()
   release.resolve()
   await expect(page.locator('.message p')).toHaveText(['First', 'During history'])
+  await expect(button(page, 'Log in to chat')).toBeVisible()
   await login(page)
   await send(page, 'Socket first')
   await expect(button(page, 'Sending')).toBeDisabled()

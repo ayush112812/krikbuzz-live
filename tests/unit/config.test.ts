@@ -1,9 +1,12 @@
 import { expect, it } from 'vitest'
-import { readConfig } from '../../server/src/config.js'
+import { randomBytes } from 'node:crypto'
+import { readConfig, readStorageConfig } from '../../server/src/config.js'
 
 it('starts locally without an environment file or provider keys', () => {
   const config = readConfig({})
   expect(config.port).toBe(3000)
+  expect(config.host).toBe('127.0.0.1')
+  expect(readConfig({ TRUSTED_PROXY: '172.30.239.2' }).trustedProxy).toBeUndefined()
   expect(config.postgres.connectionString).toBe('postgresql://krikbuzz@127.0.0.1:15432/krikbuzz')
   expect(config.redisUrl).toBe('redis://127.0.0.1:6379')
   expect(readConfig({ PORT: '4311' }).port).toBe(4311)
@@ -30,4 +33,44 @@ it('uses distinct ephemeral local keys and requires a configured production key'
   expect(() => readConfig({ NODE_ENV: 'production' })).toThrow(
     'Invalid configuration for JWT_SECRET',
   )
+})
+
+const deployed = {
+  NODE_ENV: 'production',
+  PORT: '3000',
+  INSTANCE_ID: 'api-b',
+  DATABASE_URL: 'postgresql://krikbuzz@postgres:5432/krikbuzz',
+  DB_PASSWORD: randomBytes(32).toString('hex'),
+  REDIS_URL: 'redis://redis:6379',
+  REDIS_NAMESPACE: 'match',
+  TRUSTED_PROXY: '172.30.239.2',
+  JWT_SECRET: randomBytes(32).toString('hex'),
+  AI_ENABLED: 'false',
+  CHAT_MODERATION_PROVIDER: 'off',
+}
+
+it('limits proxy trust to the production peer and keeps signing keys out of workers', () => {
+  const config = readConfig(deployed)
+  expect(config.host).toBe('0.0.0.0')
+  expect(config.trustedProxy).toBe(deployed.TRUSTED_PROXY)
+  expect(config.instance).toBe('api-b')
+  const owner = { ...deployed, DATABASE_URL: 'postgresql://krikbuzz_owner@postgres:5432/krikbuzz' }
+  expect(() => readConfig(owner)).toThrow('DATABASE_URL')
+  expect(readStorageConfig(owner, 'migration').postgres.connectionString).toBe(owner.DATABASE_URL)
+  expect(readStorageConfig({ ...deployed, JWT_SECRET: undefined })).not.toHaveProperty('signingKey')
+  for (const field of Object.keys(deployed))
+    expect(() => readConfig({ ...deployed, [field]: undefined })).toThrow('Invalid')
+  expect(() => readConfig({ ...deployed, JWT_SECRET: deployed.DB_PASSWORD })).toThrow('JWT_SECRET')
+})
+
+it.each([
+  ['DB_PASSWORD', 'local-app'],
+  ['JWT_SECRET', 'a'.repeat(64)],
+  ['DATABASE_URL', 'postgresql://krikbuzz_test@127.0.0.1:15433/krikbuzz_test'],
+  ['DATABASE_URL', deployed.DATABASE_URL + '?host=elsewhere'],
+  ['REDIS_URL', 'redis://127.0.0.1:56379'],
+  ['TRUSTED_PROXY', '0.0.0.0/0'],
+  ['CHAT_MODERATION_PROVIDER', 'groq'],
+])('rejects unsafe production %s', (field, value) => {
+  expect(() => readConfig({ ...deployed, [field]: value })).toThrow('Invalid')
 })

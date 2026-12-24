@@ -14,13 +14,27 @@ flowchart TD
   Redis -->|Hint| B[Fastify B, ordered dispatcher and sockets]
   PG -->|LISTEN, 250 ms reconciliation and replay| A
   PG -->|LISTEN, 250 ms reconciliation and replay| B
-  Fan[Fan via same-origin HTTP and WebSocket] --> A
-  Fan -->|Resume with last applied sequence| B
+  Fan[Fan on HTTPS and WSS] --> C[Caddy]
+  C --> SPA[Compiled client]
+  C --> A
+  C -->|Resume with last applied sequence| B
   A --> Auth[Shared Redis auth limit and signing configuration]
   B --> Auth
 ```
 
 The client and API share a strict health response contract. Vite serves the client on loopback and proxies relative API requests and WebSocket upgrades. No provider configuration enters the client.
+
+## Single-host routing
+
+In the production Compose topology Caddy serves the compiled SPA and proxies `/api`, `/ws` and their subpaths without rewriting queries. The SPA fallback never handles these routes. Caddy compresses ordinary responses and periodically flushes streaming history. WebSockets stay on their selected upstream until disconnect. Round robin lets a subsequent request or replay reach either process. The HTTP response header `X-Krikbuzz-Hub` identifies the selected service without changing response bodies. Proxy retries stay off. Removing client-supplied idempotency headers also prevents a transport from assuming an uncertain POST can safely repeat.
+
+Caddy alone connects the external bridge and an internal API bridge. Both Fastify processes listen on IPv4 inside their own containers. They trust exactly one hop from Caddy's fixed address on that bridge. Caddy writes the socket peer to the forwarding header and strips alternate client claims. A separate internal bridge links the APIs and workers to storage. Only the public overlay exposes host ports 80 and 443. The rehearsal overlay binds two high ports on loopback and uses local TLS. Do not add another forwarding proxy without revisiting the identity boundary.
+
+Caddy checks `/api/health` once a second. A failed upstream can still lose an in-flight request during detection. Routing on the shared Redis dependency would remove both hubs during an outage, even though PostgreSQL can still serve guests and dispatch deliveries. Keep `/api/ready` as a separate dependency alarm. Authentication attempts and chat writes fail closed when Redis cannot reserve capacity. The chat history header `X-Chat-Mode` tells the browser when sending is disabled.
+
+The simulator has one PostgreSQL connection and the ordered publisher has three. Each hub retains four general connections including LISTEN and one reserved for live delivery. Worker probes use local progress timestamps without adding sessions. A simulator commit refreshes its timestamp. The publisher refreshes its own after a successful sweep with Redis available and no demo backlog. Use the database status command for the three-second cadence check. Separate processes on one machine still share its CPU, disk, clock, network and failure domain.
+
+The production runtime role can read, insert and update application rows and use sequences. A separate migration role owns the database. Only APIs receive the shared signing key. Workers and tools use validated service names without reading local environment files. Persistent volumes hold PostgreSQL, Redis and Caddy state. See [operations](OPERATIONS.md) for startup order, monitoring, restore and rollback.
 
 Fastify owns the storage lifecycle. Health always returns HTTP 200 with `{"status":"ok"}` while the server is accepting requests. Readiness runs a PostgreSQL query and a Redis ping concurrently and checks the subscription. Publisher progress is reported separately. Concurrent probes share the same work. A failure returns 503 and the next probe retries. Shutdown drains requests and releases both clients.
 
@@ -166,7 +180,7 @@ A socket sends chat only within the first quarter of its buffer budget and stand
 
 ## Authentication
 
-Shared Zod contracts trim and lowercase email and strip unrecognized input. Signup explicitly selects the fan role. Argon2id uses a random salt and memory-hard hashing (19 MiB, two passes, one lane). Hashing happens before the insert. A unique email constraint and `ON CONFLICT DO NOTHING` resolve races without overwriting accounts. Unknown logins still verify a dummy hash. Both APIs share 20 signup or login attempts per source IP in a rolling 60 seconds. A Redis script uses server time, prunes expired entries and reserves a unique request ID atomically. The key contains an HMAC of the scope and IP. Rejected attempts return 429. If Redis cannot confirm capacity, authentication returns 503. Losing Redis data resets the window. Fastify ignores forwarding headers by default. Before enabling a proxy in front of the API, restrict direct access and trust only the actual proxy address with sanitized forwarding headers. Local Vite traffic shares its loopback address.
+Shared Zod contracts trim and lowercase email and strip unrecognized input. Signup explicitly selects the fan role. Argon2id uses a random salt and memory-hard hashing (19 MiB, two passes, one lane). Hashing happens before the insert. A unique email constraint and `ON CONFLICT DO NOTHING` resolve races without overwriting accounts. Unknown logins still verify a dummy hash. Both APIs share 20 signup or login attempts per source IP in a rolling 60 seconds. A Redis script uses server time, prunes expired entries and reserves a unique request ID atomically. The key contains an HMAC of the scope and IP. Rejected attempts return 429. If Redis cannot confirm capacity, authentication returns 503. Losing Redis data resets the window. Direct local access ignores forwarding headers. Local Vite traffic shares its loopback address.
 
 HS256 tokens contain a UUID subject, issuer, audience, issue time and 30-minute expiry. The Bearer guard validates these fields and the signature before reading the current role from PostgreSQL. Demotion takes effect on the next guarded request. Manual simulation checks this role before match lookup and accepts an empty request or `{}`. Client-supplied outcomes and query options are rejected. Logs omit request bodies and authorization headers.
 

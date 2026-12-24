@@ -60,6 +60,7 @@ export function registerChat(
 
   app.get<Route>('/api/matches/:id/chat', async (request, reply) => {
     reply.header('Cache-Control', 'no-store')
+    reply.header('X-Chat-Mode', moderator ? 'moderated' : 'read-only')
     const query = historyQuery.safeParse(request.query)
     if (!query.success) return reply.code(400).send({ error: 'Invalid chat cursor' })
     try {

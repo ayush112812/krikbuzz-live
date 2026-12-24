@@ -1,0 +1,154 @@
+# Combine with exactly one edge configuration. No host ports here.
+x-service: &service
+  restart: unless-stopped
+  stop_grace_period: 20s
+  logging:
+    driver: local
+    options: { max-size: '10m', max-file: '3' }
+  security_opt: [no-new-privileges:true]
+
+x-check: &check
+  interval: 5s
+  timeout: 4s
+  retries: 6
+  start_period: 10s
+
+x-runtime: &runtime
+  NODE_ENV: production
+  DATABASE_URL: postgresql://krikbuzz@postgres:5432/krikbuzz
+  DB_PASSWORD: ${KB_DB_PASSWORD:?Missing application password}
+  REDIS_URL: redis://redis:6379
+  REDIS_NAMESPACE: ${KB_NAMESPACE:?Missing namespace}
+  AI_ENABLED: 'false'
+  CHAT_MODERATION_PROVIDER: 'off'
+
+x-node: &node
+  <<: *service
+  image: krikbuzz-server:${KB_RELEASE:?Missing release tag}
+  pull_policy: never
+  read_only: true
+  cap_drop: [ALL]
+  networks: [storage]
+  environment: *runtime
+  depends_on:
+    postgres: { condition: service_healthy }
+
+x-worker: &worker
+  <<: *node
+  tmpfs: ['/tmp:size=1m,mode=1777']
+  healthcheck:
+    <<: *check
+    interval: 3s
+    retries: 2
+    test:
+      [
+        'CMD',
+        'node',
+        '-e',
+        "process.exit(Date.now()-Number(require('fs').readFileSync('/tmp/progress'))<6000?0:1)",
+      ]
+
+x-api-env: &api-env
+  <<: *runtime
+  PORT: '3000'
+  TRUSTED_PROXY: 172.30.239.2
+  JWT_SECRET: ${KB_JWT_SECRET:?Missing signing secret}
+
+x-api: &api
+  <<: *node
+  networks: [backend, storage]
+  healthcheck:
+    <<: *check
+    test:
+      [
+        'CMD',
+        'node',
+        '-e',
+        "fetch('http://127.0.0.1:3000/api/health').then(r=>process.exit(r.ok?0:1))",
+      ]
+
+services:
+  postgres:
+    <<: *service
+    image: postgres:17.9-alpine
+    networks: [storage]
+    environment:
+      POSTGRES_DB: krikbuzz
+      POSTGRES_PASSWORD: ${KB_POSTGRES_PASSWORD:?Missing bootstrap password}
+      APP_PASSWORD: ${KB_DB_PASSWORD:?Missing application password}
+      OWNER_PASSWORD: ${KB_OWNER_PASSWORD:?Missing migration password}
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+      - ./ops/init-postgres.sh:/docker-entrypoint-initdb.d/10-role.sh:ro
+    healthcheck:
+      <<: *check
+      test: ['CMD', 'pg_isready', '-h', '127.0.0.1', '-U', 'postgres', '-d', 'krikbuzz']
+  redis:
+    <<: *service
+    image: redis:7.4.8-alpine
+    command: [redis-server, --appendonly, 'yes']
+    networks: [storage]
+    volumes: ['redis-data:/data']
+    healthcheck:
+      <<: *check
+      test: ['CMD', 'redis-cli', 'ping']
+  migrate:
+    <<: *node
+    profiles: [tools]
+    restart: 'no'
+    command: [node, server/dist/migrate.js]
+    environment:
+      <<: *runtime
+      DATABASE_URL: postgresql://krikbuzz_owner@postgres:5432/krikbuzz
+      DB_PASSWORD: ${KB_OWNER_PASSWORD:?Missing migration password}
+  tools:
+    <<: *node
+    profiles: [tools]
+    restart: 'no'
+    command: [node, server/dist/seed.js]
+  simulator:
+    <<: *worker
+    command: [node, server/dist/simulate.js]
+  publisher:
+    <<: *worker
+    command: [node, server/dist/publish.js]
+  api-a:
+    <<: *api
+    build: { context: ., target: server }
+    environment:
+      <<: *api-env
+      INSTANCE_ID: api-a
+  api-b:
+    <<: *api
+    environment:
+      <<: *api-env
+      INSTANCE_ID: api-b
+  caddy:
+    <<: *service
+    build: { context: ., target: proxy }
+    image: krikbuzz-proxy:${KB_RELEASE:?Missing release tag}
+    pull_policy: never
+    cap_drop: [ALL]
+    read_only: true
+    networks:
+      edge: {}
+      backend:
+        ipv4_address: 172.30.239.2
+    volumes: ['caddy-data:/data', 'caddy-config:/config']
+    healthcheck:
+      <<: *check
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8090/alive']
+
+networks:
+  edge: {}
+  backend:
+    internal: true
+    ipam:
+      config: [{ subnet: 172.30.239.0/28 }]
+  storage:
+    internal: true
+volumes:
+  pgdata: {}
+  redis-data: {}
+  caddy-data: {}
+  caddy-config: {}

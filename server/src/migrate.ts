@@ -1,8 +1,8 @@
-import { readConfig } from './config.js'
+import { readStorageConfig } from './config.js'
 import { migrateDatabase, openPool } from './storage.js'
 
 async function run() {
-  const pool = openPool(readConfig(process.env))
+  const pool = openPool(readStorageConfig(process.env, 'migration'))
   try {
     await migrateDatabase(pool)
     console.log('PostgreSQL migrations applied')

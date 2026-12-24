@@ -1,9 +1,9 @@
-import { readConfig } from './config.js'
+import { readStorageConfig } from './config.js'
 import { startPublisher } from './publisher.js'
 import { openPool } from './storage.js'
 
 async function start() {
-  const config = readConfig(process.env)
+  const config = readStorageConfig(process.env)
   const pool = openPool(config, 3)
   const publisher = startPublisher(pool, config.redisUrl, config.namespace)
   await new Promise<void>((resolve) => {

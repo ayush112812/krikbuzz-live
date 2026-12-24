@@ -17,9 +17,11 @@ export function createApp(
   key: Uint8Array = randomBytes(32),
   realtime?: RealtimeOptions,
   moderator?: Moderator,
+  trustedProxy?: string,
 ) {
   const app = Fastify({
-    trustProxy: false,
+    // One direct IPv4 peer. Never walk a chain supplied by the browser.
+    trustProxy: trustedProxy ? (address, hop) => hop === 0 && address === trustedProxy : false,
     disableRequestLogging: true,
     requestIdHeader: false,
     logger: logging && {

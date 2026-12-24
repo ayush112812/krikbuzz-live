@@ -1,0 +1,15 @@
+services:
+  probe:
+    profiles: [checks]
+    image: krikbuzz-server:${KB_RELEASE:?Missing release tag}
+    pull_policy: never
+    read_only: true
+    cap_drop: [ALL]
+    networks: [edge]
+    volumes: ['./tests/production/probe.mjs:/app/probe.mjs:ro']
+    entrypoint: [node, probe.mjs]
+  caddy:
+    environment:
+      SITE_HOST: localhost
+      REDIRECT_PORT: ':18443'
+    ports: ['127.0.0.1:18080:8080', '127.0.0.1:18443:8443']

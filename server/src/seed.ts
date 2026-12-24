@@ -1,10 +1,10 @@
 import { drizzle } from 'drizzle-orm/node-postgres'
-import { readConfig } from './config.js'
+import { readStorageConfig } from './config.js'
 import { seedDemo } from './demo.js'
 import { openPool } from './storage.js'
 
 async function seed() {
-  const pool = openPool(readConfig(process.env))
+  const pool = openPool(readStorageConfig(process.env))
   try {
     console.log((await seedDemo(drizzle(pool))) ? 'Demo created' : 'Existing demo preserved')
   } finally {

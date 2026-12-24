@@ -8,6 +8,7 @@ import { redisLink } from './redis.js'
 import { serializeDelivery } from './replay.js'
 import { databaseTimeout } from './transaction.js'
 import { balls } from './schema.js'
+import { markProgress } from './progress.js'
 
 export type Publication = {
   id: string
@@ -110,6 +111,7 @@ export function startPublisher(pool: Pool, url: string, namespace: string, hooks
     if (sweeping || controller.signal.aborted) return
     sweeping = publicationStatus(pool)
       .then((rows) => {
+        if (link.status().ready && rows.some((r) => r.id === 'demo' && !r.backlog)) markProgress()
         for (const row of rows) {
           boundaries.set(row.id, row.cutover)
           if (row.backlog) wake(row.id)

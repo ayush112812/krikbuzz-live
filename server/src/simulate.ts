@@ -1,10 +1,11 @@
 import { eq, sql } from 'drizzle-orm'
 import { drizzle, type NodePgDatabase } from 'drizzle-orm/node-postgres'
-import { readConfig } from './config.js'
+import { readStorageConfig } from './config.js'
 import { matches } from './schema.js'
 import { runSimulator } from './simulator.js'
 import { openPool } from './storage.js'
 import { advanceMatch } from './writer.js'
+import { markProgress } from './progress.js'
 
 // A healthy HTTP listener says nothing about the separate simulator process.
 export async function simulatorStatus(db: NodePgDatabase) {
@@ -25,7 +26,7 @@ export async function simulatorStatus(db: NodePgDatabase) {
 }
 
 async function start() {
-  const pool = openPool(readConfig(process.env), 1)
+  const pool = openPool(readStorageConfig(process.env), 1)
   const db = drizzle(pool)
   const stop = new AbortController()
   const shutdown = () => stop.abort()
@@ -38,7 +39,11 @@ async function start() {
       if (status.simulator !== 'current') process.exitCode = 1
       return
     }
-    await runSimulator(() => advanceMatch(db, 'demo', 'auto'), stop.signal)
+    await runSimulator(async () => {
+      const result = await advanceMatch(db, 'demo', 'auto')
+      if (result.kind === 'committed') markProgress()
+      return result
+    }, stop.signal)
   } finally {
     process.off('SIGINT', shutdown)
     process.off('SIGTERM', shutdown)

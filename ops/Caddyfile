@@ -1,0 +1,59 @@
+{
+	admin off
+	skip_install_trust
+	http_port 8080
+	https_port 8443
+	auto_https disable_redirects
+	servers {
+		protocols h1 h2
+	}
+}
+
+http://:8090 {
+	bind 127.0.0.1
+	respond /alive 200
+}
+
+http://{$SITE_HOST} {
+	redir https://{$SITE_HOST}{$REDIRECT_PORT}{uri} 308
+}
+
+https://{$SITE_HOST} {
+	header {
+		-Server
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+	}
+	encode zstd gzip
+
+	@backend path /api /api/* /ws /ws/*
+	handle @backend {
+		reverse_proxy api-a:3000 api-b:3000 {
+			lb_policy round_robin
+			health_uri /api/health
+			health_interval 1s
+			health_timeout 800ms
+			health_status 200
+			flush_interval 50ms
+
+			# Keep retries disabled, including Go transport retries for keyed POSTs.
+			header_up -Idempotency-Key
+			header_up -X-Idempotency-Key
+			header_up -Forwarded
+			header_up -X-Real-IP
+			header_up X-Forwarded-For {http.request.remote.host}
+			header_down X-Krikbuzz-Hub {http.reverse_proxy.upstream.host}
+		}
+	}
+
+	handle /assets/* {
+		root * /srv
+		file_server
+	}
+	handle {
+		root * /srv
+		header Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

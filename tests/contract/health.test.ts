@@ -24,6 +24,42 @@ it('initializes without storage and returns the exact health body over HTTP', as
   expect(check).not.toHaveBeenCalled()
 })
 
+it('uses only the immediate client of the configured proxy for request.ip', async () => {
+  const behind = createApp(
+    { check, close: async () => {} },
+    false,
+    undefined,
+    undefined,
+    undefined,
+    '172.30.239.2',
+  )
+  try {
+    const forwarded = async (server: typeof app, remoteAddress: string) => {
+      server.get('/peer', (request) => request.ip)
+      return (
+        await server.inject({
+          url: '/peer',
+          remoteAddress,
+          headers: { 'x-forwarded-for': '192.0.2.1, 192.0.2.2' },
+        })
+      ).body
+    }
+    expect(await forwarded(app, '127.0.0.1')).toBe('127.0.0.1')
+    expect(await forwarded(behind, '172.30.239.2')).toBe('192.0.2.2')
+    expect(
+      (
+        await behind.inject({
+          url: '/peer',
+          remoteAddress: '172.30.239.3',
+          headers: { 'x-forwarded-for': '192.0.2.1' },
+        })
+      ).body,
+    ).toBe('172.30.239.3')
+  } finally {
+    await behind.close()
+  }
+})
+
 it('separates a failed readiness check from health and retries storage', async () => {
   check.mockRejectedValueOnce(new Error('private diagnostic')).mockResolvedValueOnce(undefined)
   const failed = await app.inject('/api/ready')

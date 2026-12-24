@@ -16,9 +16,10 @@ async function start() {
       instance: config.instance,
     },
     classify && moderation(classify),
+    config.trustedProxy,
   )
   try {
-    await app.listen({ host: '127.0.0.1', port: config.port })
+    await app.listen({ host: config.host, port: config.port })
   } catch (error) {
     await app.close()
     throw error
