@@ -62,6 +62,8 @@ node scripts/check-live.mjs http://127.0.0.1:3000
 
 The check reads the demo score, receives two deliveries and disconnects for seven seconds. It checks that HTTP history reaches the last sequence observed before the request, compares delivery facts with the WebSocket replay and checks the next sequence. Commentary can change while a fan is away. For isolated local checks, start the [test services](TESTING.md) and run `npm.cmd run test:live` or `npm.cmd run test:ws50`. The latter checks 50 clients and a group reconnect across games.
 
+For the two-process checks, run `npm.cmd run test:integration` with the test containers up. Run `npm.cmd run test:distributed` for 25 clients per API over 50 live deliveries, followed by cross-instance reconnects, a hub restart and a temporary Redis outage. These commands start their own isolated processes. The fault check replaces only its temporary Redis container.
+
 ## AI usage
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.

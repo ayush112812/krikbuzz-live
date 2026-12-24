@@ -12,6 +12,15 @@ export class Fan {
   errors = 0
   unexpectedCloses = 0
   cursor: number
+  private shuttingDown = false
+
+  async expectShutdown() {
+    const socket = this.socket
+    if (!socket) throw new Error('Missing connection')
+    this.shuttingDown = true
+    const [code] = await once(socket, 'close', { signal: AbortSignal.timeout(6000) })
+    if (code !== 1001) throw new Error('Unexpected server close')
+  }
 
   constructor(since: number) {
     this.cursor = since
@@ -26,9 +35,10 @@ export class Fan {
     const socket = new WebSocket(url, { handshakeTimeout: 5000 })
     this.socket = socket
     socket.on('error', () => this.errors++)
-    socket.on('close', () => {
+    socket.on('close', (code) => {
       if (this.socket === socket) {
-        this.unexpectedCloses++
+        if (!this.shuttingDown || code !== 1001) this.unexpectedCloses++
+        this.shuttingDown = false
         this.socket = undefined
       }
     })

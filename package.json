@@ -38,6 +38,7 @@
     "test:persistence": "npm run build:shared && node --import tsx tests/simulation/persistence.ts",
     "test:timing": "npm run build:shared && node --import tsx tests/simulation/timing.ts",
     "test:live": "npm run build:shared && node --import tsx tests/realtime/check-live.ts",
+    "test:distributed": "npm run build:shared && node --import tsx tests/realtime/distributed.ts",
     "test:ws50": "npm run build:shared && node --import tsx tests/realtime/ws50.ts",
     "test:mixed": "npm run build:shared && node --import tsx tests/realtime/mixed.ts",
     "test:integration": "npm run build:shared && vitest run --no-file-parallelism tests/integration",

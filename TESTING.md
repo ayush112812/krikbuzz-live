@@ -17,6 +17,7 @@ npm.cmd run test:timing
 npm.cmd run test:mixed
 npm.cmd run test:live
 npm.cmd run test:ws50
+npm.cmd run test:distributed
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
 npm.cmd run test:e2e
 ```
@@ -31,6 +32,12 @@ Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. T
 ```
 
 ## Evidence
+
+On 24 December 2026 the Windows run passed **216 distinct tests** on Node 24.24.0 and npm 11.6.2 with Docker Engine 28.5.1. The count includes 116 unit, 3 contract, 71 integration and 26 Edge cases. The simulations, load measurements and repeat runs below are separate. A fresh offline install of the workspace manifests from the populated npm cache installed 357 packages. Lint, formatting, type checks, the production build and Compose validation passed.
+
+The deterministic batch replayed 1,000 games with 240,136 deliveries in 2.211 seconds. Five persisted games covered all 1,218 consecutive sequences in 20.846 seconds. The original reconnect script observed 2 and 3, replayed through 5 and received 6 next. Its first simulator attempt started 3,471 ms after the fixture deadline during startup. No previous live commit existed for that interval.
+
+### Earlier verification
 
 23 December 2026 IST, Windows, Node 24.24.0, npm 11.6.2, Docker Engine 28.5.1, Compose 2.40.3. All 192 distinct tests passed locally, comprising 116 unit, 3 contract, 47 integration and 26 Edge tests. Separate simulations and receipt counts are excluded. The API returned exactly `{"status":"ok"}`. The browser recovered from a simulated 503 through a real proxied retry and rejected malformed success data.
 
@@ -119,6 +126,48 @@ This table measures a single local API on loopback. Internet latency and TLS sti
 The migration test upgrades a schema with 130 unpublished balls while the next writer waits. Only 131 and 132 publish, with a worker restart between them. Process exits immediately before and after Redis leave all three test rows pending. Two replacement publishers recover in order. The second crash produces two hints for sequence 1 and one client delivery. Further tests interrupt a PostgreSQL read, reject a Redis script and hold the publisher while new deliveries commit.
 
 The cache tests use 1,001 real deliveries. They compare HTTP and socket results against PostgreSQL, including corrupted score and game data, missing tails, separate key eviction, commentary changes and a stale retry. A short test window exercises concurrent signup and login attempts across both API ports. Direct clients cannot change their limit with forwarding headers.
+
+### Index check
+
+In a separate rollback-only fixture, 34,563 synthetic rows modeled a day of legacy history plus three eligible rows. A single large fixture insert exceeded the three-second driver deadline and continued running on the server. Cancelling just that insert let the waiting schema cleanup finish. Repeating with batches of 1,000 and a lateral row projection completed within the existing query deadlines. After `ANALYZE`, `EXPLAIN (ANALYZE, BUFFERS)` showed an index scan on `balls_unpublished` using both match ID and `seq > 34560`. It returned one row with three shared block hits in 0.067 ms. This is one local query plan, independent of the simulator runs.
+
+### Local distributed measurements
+
+The 24 December checks used server revision `eb77237` and the benchmark in this tree. `test:timing` measured 30 intervals from 31 commits. Minimum, median, p95 and maximum were 2,474.85, 2,499.91, 2,510.33 and 2,510.88 ms. In `test:mixed` the same statistics were 2,481.54, 2,497.78, 2,512.88 and 2,525.28 ms. Neither run crossed three seconds. Mixed traffic included 76 snapshots and 38 histories. All 1,643 receipts matched, including 12 replays.
+
+`test:distributed` gives a fresh seed-1 game 217 accelerated deliveries and assigns that sequence as the fixture cutover. It starts two independent Fastify children and a publisher in a third child. The test driver runs the regular simulator and receives messages on one monotonic clock. It waits for 25 ready clients per port, then measures 50 consecutive live commits through 267 at the usual cadence. The first 30 use the same sequences as `test:ws50`. Both commands share the COMMIT bracket and full arrival-order validator described above. The distributed reference is a PostgreSQL read of the entire fixed range. Test startup and accelerated prefill are outside the 49 steady delivery intervals.
+
+The first single-hub run matched all 1,900 expected receipts, with 60 replays and a maximum catch-up time of 38.07 ms. For the two-hub run, the driver confirmed distinct PIDs and ports and waited for both subscriptions. The first scheduled tick was 1,850 ms late relative to the prefill deadline while the workers started. Publication and dispatch then reached 267 on both hubs. Each hub observed 50 Redis hints. The 49 intervals measured 2,472.82 / 2,501.99 / 2,514.99 / 2,527.11 ms for minimum, median, p95 and maximum.
+
+| First run, live upper bound in ms | Actual / expected |  Min | Median |   p95 |   p99 |   Max |
+| --------------------------------- | ----------------: | ---: | -----: | ----: | ----: | ----: |
+| Single API, 218–247               |     1,500 / 1,500 | 6.24 |   9.30 | 15.92 | 25.85 | 26.79 |
+| Two APIs, 218–247                 |     1,500 / 1,500 | 6.89 |  11.06 | 19.51 | 35.26 | 36.30 |
+| A, 218–267                        |     1,250 / 1,250 | 6.62 |  10.44 | 18.09 | 34.15 | 36.30 |
+| B, 218–267                        |     1,250 / 1,250 | 6.80 |  10.48 | 17.95 | 33.84 | 36.09 |
+| Both, 218–267                     |     2,500 / 2,500 | 6.62 |  10.46 | 18.00 | 33.93 | 36.30 |
+
+| Repeat, live upper bound in ms | Actual / expected |  Min | Median |   p95 |   p99 |   Max |
+| ------------------------------ | ----------------: | ---: | -----: | ----: | ----: | ----: |
+| Single API, 218–247            |     1,500 / 1,500 | 6.30 |   9.30 | 16.17 | 24.63 | 25.50 |
+| Two APIs, 218–247              |     1,500 / 1,500 | 7.01 |  10.73 | 26.07 | 31.48 | 35.11 |
+| A, 218–267                     |     1,250 / 1,250 | 6.91 |   9.92 | 23.70 | 30.87 | 34.56 |
+| B, 218–267                     |     1,250 / 1,250 | 7.11 |   9.96 | 21.45 | 31.26 | 35.11 |
+| Both, 218–267                  |     2,500 / 2,500 | 6.91 |   9.95 | 22.33 | 30.97 | 35.11 |
+
+The repeat also matched all 1,900 single-hub receipts. Its maximum reconnect time was 41.33 ms. Distributed startup was 1,027 ms late against the accelerated fixture deadline. The 49 measured intervals ranged from 2,471.10 to 2,524.81 ms, median 2,500.62 and p95 2,515.44. Both distributed trials finished with 50 complete sessions, 50 Redis hints per instance and zero missing, duplicate, inverted or invalid deliveries, unexpected closes, live receipts at or above one second, Redis errors, PostgreSQL timeouts, reconciliation recoveries or pending publications.
+
+For the matched 30-ball windows, the two-process median was 1.76 and 1.43 ms higher, roughly 19% and 15%. The 1% performance objective remains unmet. On the repeat, the single API peaked on 218 with a 2.48 ms commit bracket. Both distributed hubs peaked on 228 with a 5.16 ms bracket and up to 29.95 ms after acknowledgement. The extra hub performs its own PostgreSQL verification and the publisher uses the same host. No missed Redis hint or reconciliation delivery was recorded. These observations cannot isolate database, scheduling and network costs. They measure loopback, without a proxy, TLS or public network.
+
+### Controlled failures
+
+The reconnect phase uses accelerated deadlines with the actual transactional writer. Five clients moved from A to B across innings and back across a game change. After shutting down A, ten clients reconnected to B. Five stayed on B throughout and two new clients joined the restarted A. All 2,164 expected receipts matched, including 135 replays. The maximum catch-up time was 29.89 ms and the maximum live upper bound was 21.53 ms. The test verifies the expected server shutdown code on each affected connection.
+
+In the separate six-client Redis experiment, a silent server caused authentication to return 503 in 405.68 ms. With Redis stopped, three deliveries committed and HTTP history agreed with PostgreSQL. All 30 receipts matched and the maximum live upper bound was 21.25 ms. Both command and subscriber connections and the publisher were ready 616.58 ms after the replacement Redis answered a probe. From the start of container replacement, reconnection took 1,328.13 ms and the backlog reached zero at 1,483.68 ms. Later hints did not duplicate fan receipts.
+
+The repeat also matched 2,164 receipts and 135 replays. Maximum catch-up was 25.59 ms. The separate outage matched 30 of 30, recovered connectivity 587.41 ms after the probe and drained the three pending rows 1,455.24 ms after restart began. Neither controlled phase had unexpected disconnections, duplicates, gaps, inversions or one-second live receipts.
+
+Across the additional integration runs the highest catch-up time was 57.34 ms. One focused rerun reached 290.30 ms for a live receipt during accelerated failure testing, with all 2,164 receipts correct and no threshold breach. Its cause is unconfirmed. The ordinary 2.5-second benchmarks above exclude these fault runs.
 
 ## Live browser checks
 
