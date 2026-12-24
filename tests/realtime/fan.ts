@@ -1,10 +1,17 @@
-import { publicBall, socketReady, type PublicBall } from '@krikbuzz/shared'
+import {
+  leaderboardEvent,
+  publicBall,
+  socketReady,
+  type LeaderboardEvent,
+  type PublicBall,
+} from '@krikbuzz/shared'
 import { once } from 'node:events'
 import WebSocket from 'ws'
 
 type Receipt = { ball: PublicBall; at: number; replay: boolean }
 
 export class Fan {
+  boards: LeaderboardEvent[] = []
   receipts: Receipt[] = []
   cursors: number[] = []
   ready: { through: number; duration: number } | undefined
@@ -50,6 +57,12 @@ export class Fan {
           const { through, matchId } = socketReady.parse(message)
           if (this.ready || through !== this.cursor || matchId !== 'demo') this.errors++
           this.ready = { through, duration: at - started }
+          return
+        }
+        if (message.type === 'leaderboard') {
+          const event = leaderboardEvent.parse(message)
+          if (!this.ready || event.matchId !== 'demo' || event.through > this.cursor) this.errors++
+          this.boards.push(event)
           return
         }
         const ball = publicBall.parse(message)

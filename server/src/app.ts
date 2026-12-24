@@ -4,6 +4,7 @@ import type { Writable } from 'node:stream'
 import { slidingWindow } from './limit.js'
 import { registerAuth } from './auth.js'
 import { registerMatches } from './matches.js'
+import { registerPredictions } from './predictions.js'
 import { registerRealtime, type RealtimeOptions } from './realtime.js'
 import type { HealthResponse } from '@krikbuzz/shared'
 import type { Storage } from './storage.js'
@@ -64,6 +65,7 @@ export function createApp(
       )
     registerAuth(app, db, key, reserve)
     registerMatches(app, db, key, transport?.cache)
+    registerPredictions(app, db, key)
     subscribed = registerRealtime(app, db, realtime, transport)
   }
 

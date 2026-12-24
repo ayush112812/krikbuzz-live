@@ -82,7 +82,13 @@ export function subscription(
       void replay(target).catch(failed)
     } else if (send(payload)) lastSent = seq
   }
-  return { offer, replay, failed }
+  function leaderboard(through: number, payload: string, refresh: string) {
+    // Rejoining clients read a fresh board after ready. Keep room for deliveries.
+    if (buffering || through > lastSent || !open()) return
+    const frame = Buffer.byteLength(payload) <= maxBytes / 2 ? payload : refresh
+    send(socket.bufferedAmount + Buffer.byteLength(frame) <= maxBytes ? frame : refresh)
+  }
+  return { offer, replay, failed, leaderboard }
 }
 
 export type Subscription = ReturnType<typeof subscription>

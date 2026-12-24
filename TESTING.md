@@ -121,6 +121,8 @@ This table measures a single local API on loopback. Internet latency and TLS sti
 
 ## Distributed integration
 
+The prediction tests use isolated PostgreSQL schemas. They observe a blocked backend with `pg_blocking_pids` before letting the lock holder commit. A first pick wins against a waiting no-ball. Reversing the order closes the window while legal balls remain zero. A failed scoring constraint rolls back the closing ball and leaves the pick pending. Retrying on a new connection cannot award the points twice. Seeds 35, 92, 32 and 7 give 5, 6, 10 and 11 runs including extras and a scoring final delivery. Seed 53 ends both innings early and covers void picks.
+
 `npm.cmd run test:integration` launches real Fastify children with separate ports, pools and subscriptions. In the Redis isolation case PostgreSQL hints are disabled and polling is set to 60 seconds. Both clients stay at zero until an independent publisher starts. Both then receive sequence 1, miss hint 2 and recover 2 before 3. A separate test restores normal polling, suppresses the last hint and fails the first history read. IPC controls these experiments without exposing a test route.
 
 The migration test upgrades a schema with 130 unpublished balls while the next writer waits. Only 131 and 132 publish, with a worker restart between them. Process exits immediately before and after Redis leave all three test rows pending. Two replacement publishers recover in order. The second crash produces two hints for sequence 1 and one client delivery. Further tests interrupt a PostgreSQL read, reject a Redis script and hold the publisher while new deliveries commit.

@@ -5,6 +5,7 @@ import { CheckpointError, matchColumns, restoreMatch } from './checkpoint.js'
 import { nextGame, playDelivery, type Game } from './cricket/game.js'
 import { generateDelivery, seedGenerator } from './cricket/generator.js'
 import { activeScore } from './public-score.js'
+import { settlePredictions } from './predictions.js'
 import { balls, games, inningsSummaries, matches } from './schema.js'
 import { matchTransaction } from './transaction.js'
 
@@ -125,6 +126,8 @@ export async function advanceMatch(
         after: liveScoreFromSnapshot(activeScore(active, match.status)),
       },
     })
+
+    if (overEnded || inningsEnded) await settlePredictions(tx, id, delivery, inningsEnded, at)
 
     const first = state.firstInnings ?? state.current
     const second = state.firstInnings ? state.current : null

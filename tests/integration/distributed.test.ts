@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto'
 import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
-import { authResponse, matchesResponse } from '@krikbuzz/shared'
+import { authResponse, leaderboardResponse, matchesResponse } from '@krikbuzz/shared'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { channel, redisLink } from '../../server/src/redis.js'
 import { readBallBatch } from '../../server/src/replay.js'
+import { submitPrediction } from '../../server/src/predictions.js'
 import { createTestAccount, fixture } from '../fixture.js'
-import { cluster, eventually, received, type Cluster } from '../realtime/cluster.js'
+import { cluster, eventually, join, received, type Cluster } from '../realtime/cluster.js'
 import { completeSession } from '../realtime/session.js'
 
 let c: Cluster
@@ -17,6 +18,143 @@ beforeEach(async () => {
 afterEach(async () => {
   await c.close()
 })
+
+it('continues delivery while the ranking read is blocked and retries it after cancellation', async () => {
+  const a = await c.worker('A')
+  const [fan] = await c.connect(a.origin, 0)
+  const user = await createTestAccount(
+    c.db,
+    {
+      email: randomUUID() + '@example.com',
+      password: randomUUID(),
+      name: 'Fan',
+    },
+    'fan',
+  )
+  await submitPrediction(c.db, 'demo', user!.id, { innings: 1, over: 1, bucket: '0-5' })
+  await c.tick(5)
+  const blocker = await c.pool.connect()
+  try {
+    await blocker.query('begin')
+    await blocker.query('lock table users in access exclusive mode')
+    await c.tick()
+    // The worker has acquired its delivery and is waiting only for display names.
+    const owner = (await blocker.query('select pg_backend_pid() as pid')).rows[0].pid
+    const waiting = async () =>
+      (
+        await c.pool.query(
+          `select pid from pg_stat_activity where application_name=$1
+        and $2 = any(pg_blocking_pids(pid)) and query like '%as leaderboard%'`,
+          [c.schema + '_A', owner],
+        )
+      ).rows[0]?.pid
+    await eventually(async () => !!(await waiting()))
+    await c.tick()
+    await received(c.fans, 7)
+    expect(fan!.boards).toHaveLength(0)
+    const result = await blocker.query('select pg_cancel_backend($1) as cancelled', [
+      await waiting(),
+    ])
+    expect(result.rows[0].cancelled).toBe(true)
+  } finally {
+    await blocker.query('rollback')
+    blocker.release()
+  }
+  await eventually(async () => fan!.boards.length === 1)
+  expect(fan!.boards[0]).toMatchObject({ through: 7, leaderboard: [{ points: 10 }] })
+  expect(completeSession(fan!, 0, 7)).toBe(true)
+}, 30000)
+
+it('rejects duplicate picks across hubs and reconciles tied ranks after a lost Redis hint and reconnect', async () => {
+  const options = { postgresHints: false, drop: [6] }
+  const [a, b] = await Promise.all([
+    c.worker('A', options),
+    c.worker('B', options),
+    c.worker('publisher'),
+  ])
+  const [returning] = await c.connect(a.origin, 0, 2)
+  await c.connect(b.origin, 0)
+  const sessions = await Promise.all(
+    ['Asha', 'Kai', 'Kim', 'Dev'].map(async (name) => {
+      const res = await fetch(a.origin + '/api/auth/signup', {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({
+          name,
+          email: randomUUID() + '@example.com',
+          password: randomUUID(),
+        }),
+      })
+      expect(res.status).toBe(201)
+      return authResponse.parse(await res.json())
+    }),
+  )
+  const path = '/api/matches/demo/'
+  async function submit(origin: string, fan: number, bucket: string) {
+    const res = await fetch(origin + path + 'predictions', {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        authorization: 'Bearer ' + sessions[fan]!.token,
+      },
+      body: JSON.stringify({ innings: 1, over: 1, bucket }),
+    })
+    await res.body?.cancel()
+    return res.status
+  }
+  const codes = await Promise.all([
+    submit(a.origin, 0, '0-5'),
+    submit(b.origin, 0, '0-5'),
+    submit(a.origin, 1, '0-5'),
+    submit(b.origin, 2, '6-10'),
+    submit(b.origin, 3, '11+'),
+  ])
+  expect(codes.slice(0, 2).sort()).toEqual([201, 409])
+  expect(codes.slice(2)).toEqual([201, 201, 201])
+  await c.tick(5)
+  await received(c.fans, 5)
+  expect(c.fans.every((f) => !f.boards.length)).toBe(true)
+  await returning!.disconnect()
+  await c.tick()
+  await c.drained(6)
+  const live = c.fans.slice(1)
+  await eventually(async () => live.every((f) => f.boards.length === 1))
+  const expected = sessions
+    .map(({ user: { name, id } }, i) => ({
+      name,
+      userId: id,
+      points: [10, 10, 3, 0][i]!,
+      rank: [1, 1, 3, 4][i]!,
+    }))
+    .sort((x, y) => y.points - x.points || x.userId.localeCompare(y.userId))
+  for (const f of live) {
+    expect(f.boards).toEqual([
+      { type: 'leaderboard', matchId: 'demo', through: 6, gameId: 1, leaderboard: expected },
+    ])
+    expect(completeSession(f, 0, 6)).toBe(true)
+  }
+  await join([returning!], b.origin, 6)
+  expect(completeSession(returning!, 0, 6, [{ since: 5, through: 6 }])).toBe(true)
+  expect(returning!.boards).toEqual([])
+  for (const hub of [a, b]) {
+    const res = await fetch(hub.origin + path + 'leaderboard')
+    expect(leaderboardResponse.parse(await res.json())).toEqual({
+      gameId: 1,
+      through: 6,
+      leaderboard: expected,
+    })
+  }
+  const mine = await fetch(b.origin + path + 'leaderboard', {
+    headers: { authorization: 'Bearer ' + sessions[0]!.token },
+  })
+  expect(leaderboardResponse.parse(await mine.json()).predictions).toMatchObject([
+    { bucket: '0-5', points: 10 },
+  ])
+  await c.tick(6)
+  await received(c.fans, 12)
+  await c.drained(12)
+  expect(live.every((f) => f.boards.length === 1)).toBe(true)
+}, 30000)
 
 it('requires Redis on both hubs, fills a suppressed middle hint and rejects invalid or stale hints', async () => {
   const options = { postgresHints: false, pollMs: 60000, drop: [2] }

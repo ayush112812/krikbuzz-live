@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The local simulator plays continuous T20 games. Guests can follow a live scorecard and ball-by-ball feed without signing in. The full delivery history is available over HTTP. Prediction submission, chat, AI features, offline reload and the hosted demo are pending.
+The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Chat, AI features, offline reload and the hosted demo are pending.
 
 ## Run locally
 
@@ -52,6 +52,16 @@ Start-Sleep -Seconds 6
 
 To verify manual play, create a local admin as described above. In an API client, log in and use the returned token as the Bearer credential for an empty `POST /api/matches/demo/simulate`. A successful response contains the committed `seq`. A fan receives 403. A request within one second of a delivery receives 429. Wait at least one second and retry. The server chooses the outcome and schedules the next automatic delivery.
 
+## Predict an over
+
+Read `predictionWindow` from the match. During play it identifies the following over. Between overs it identifies the one about to start. The first delivery locks an over, even a wide or no-ball. While over 20 is in play, wait for the next innings.
+
+Send a Bearer token and JSON such as `{"innings":1,"over":2,"bucket":"6-10"}` to `POST /api/matches/demo/predictions`. Use exactly `0-5`, `6-10` or `11+`. A 201 response confirms a single, final pick. Send the optional `X-Game-Id` header from the window to reject delayed requests after rollover. Without it the server can only identify the current game.
+
+Extras count. An exact range earns 10 points, a neighboring range earns 3 and the remaining range earns 0. A shortened over counts at its actual total. An unplayed over is void. Scores reset with each new game.
+
+`GET /api/matches/demo/leaderboard` returns 200 with the game ID, delivery watermark and ranked fans. Ties share a rank. A valid Bearer token adds only your last four picks from the current and preceding game. Refresh after reconnecting or a conflict. Invalid input returns 400, missing required or invalid credentials 401, an unknown match 404, duplicate or closed picks 409 and unavailable storage 503.
+
 ## Reconnect check
 
 Connect to `ws://127.0.0.1:3000/ws?matchId=demo&since=<latestSeq>` using the snapshot cursor. Each JSON ball includes `type`, `seq` and the delivery score. New balls also include `after` with the next active players. The browser checks older replays against a fresh scorecard. The server sends a `ready` marker after replay. Resume from your last applied ball if disconnected. To check the running demo, use the following command.
@@ -68,4 +78,4 @@ For the two-process checks, run `npm.cmd run test:integration` with the test con
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace, storage, authentication, mobile scoreboard, account and status views, cricket engine, generator, simulator, APIs, WebSocket transport, Redis publisher, shared limiter, tests and CI. A cache length check alone would accept a valid-looking ball with the wrong score. Codex added PostgreSQL checks on immutable facts and tested corrupted entries and interrupted publication. Codex checked strike rotation against a hand-scored over and compared resumed play with uninterrupted scoring. A row lock alone would let two workers play successive balls on one tick, so both check the deadline under that lock. Fault tests checked that failed transactions release locks. Browser tests verified that older deliveries without player figures can recover from a snapshot without skipping replay.
+Codex implemented the workspace, storage, authentication, mobile scoreboard, cricket engine, simulator, APIs, WebSockets, Redis publisher, predictions, leaderboard, tests and CI. Codex checked strike rotation against a hand-scored over and compared resumed play with uninterrupted scoring. Tests for corrupted cached scores led to checking immutable facts against PostgreSQL. Prediction races use actual PostgreSQL lock waiters to verify both possible orderings.

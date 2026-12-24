@@ -2,6 +2,7 @@ import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { FastifyBaseLogger } from 'fastify'
 import { databaseTimeout } from './transaction.js'
 import { highWater, readBallBatch } from './replay.js'
+import { readLeaderboard } from './predictions.js'
 import type { RealtimeOptions } from './realtime.js'
 import type { Subscription } from './subscription.js'
 
@@ -23,6 +24,38 @@ export function dispatcher(
   let failures = 0
   let lastLog = 0
   let timer: NodeJS.Timeout | undefined
+  let boardPending = false
+  let readingBoard = false
+  let lastStandings = ''
+
+  // Coalesce over boundaries separately. A slow or failed ranking read must
+  // neither delay the next ball nor cause that ball to be replayed.
+  async function refreshBoard() {
+    if (readingBoard || !boardPending || !fans.size) return
+    readingBoard = true
+    boardPending = false
+    try {
+      const board = await readLeaderboard(db, matchId)
+      if (!board || cursor === undefined || board.through > cursor) {
+        boardPending = true
+        return
+      }
+      const standings = board.leaderboard.length
+        ? JSON.stringify([board.gameId, board.leaderboard])
+        : ''
+      if (standings === lastStandings) return
+      lastStandings = standings
+      const event = { type: 'leaderboard', matchId, ...board }
+      const payload = JSON.stringify(event)
+      const refresh = JSON.stringify({ ...event, leaderboard: null })
+      for (const fan of fans) fan.leaderboard(board.through, payload, refresh)
+    } catch {
+      boardPending = true
+      log.warn('Leaderboard unavailable, retrying on next poll')
+    } finally {
+      readingBoard = false
+    }
+  }
 
   function status() {
     return {
@@ -55,9 +88,11 @@ export function dispatcher(
             for (const fan of fans) fan.offer(ball.seq, payload)
             if (reconciling) recovered++
             cursor = ball.seq
+            if (ball.overEnded || ball.inningsEnded) boardPending = true
             hooks?.dispatched?.(cursor)
           }
         }
+        if (boardPending) void refreshBoard()
         if (failures || performance.now() - lastLog > 30000) {
           log.info(status(), 'Delivery dispatcher progress')
           lastLog = performance.now()

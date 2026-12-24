@@ -134,7 +134,15 @@ Ten wickets or 120 legal balls close an innings. The first card is retained whil
 
 `generateDelivery` takes the current innings and a separate Mulberry32 generator state. It draws twice per attempt, for the outcome and its details. Phase, wickets remaining, free hits and chase pressure affect the weights. These are simulation choices without player ratings or statistical calibration. A third consecutive illegal draw becomes a dot. To resume, save the returned 32-bit word and consecutive illegal count alongside the new game state in the same checkpoint. Reusing the original seed would restart the stream.
 
-The shared `predictionWindow` returns just the upcoming over. The first attempt locks it even if illegal. No window exists during over 20 or after completion. A prepared innings opens over 1. The three buckets are 0–5, 6–10 and 11+ runs including extras, worth 10, 3 or 0 points by distance from the chosen bucket. Submission and settlement are pending.
+## Predictions and standings
+
+The snapshot and the submission transaction use the same `predictionWindow`. After authentication, the server locks the same match row as the writer with `FOR UPDATE`. The returned counters include any earlier committed delivery. The first attempt sets `over_started` even on a wide or no-ball. A prepared innings opens over 1 and there is no following over during over 20. The optional `X-Game-Id` pins a request across rollover because the three JSON fields alone can repeat. The composite primary key resolves duplicate submissions on different hubs without overwriting a pick.
+
+After inserting the last delivery of an over or innings, the writer sums `total_runs` using that delivery's match, game, innings and over. The active game may already have changed. A single update applies the shared 10/3/0 awards to pending picks, including shortened overs. A second update at innings end voids untouched future overs. Both roll back with the ball. Repeating settlement leaves the original points and timestamp unchanged.
+
+One PostgreSQL statement reads the current game, its watermark and scored totals. Equal totals share a rank (1, 1, 3), with UUID ordering within each tie. Optional personal receipts use that same snapshot. Only public rows go over the socket.
+
+After dispatching a closing ball each hub asynchronously checks the standings, coalescing boundaries during catch-up. Unchanged standings produce no frame. Failed reads retry on reconciliation. Redis loss follows the normal PostgreSQL delivery recovery path. A `leaderboard` frame has `matchId`, `gameId`, `through` and `leaderboard`. It has no ball sequence. A large board or tight send budget can replace the list with `null` to request an HTTP refresh. Replaying sockets skip these frames and refresh after `ready`. This keeps ranking queries outside delivery publication. Aggregating the full game each time trades simplicity for a larger read as participation grows.
 
 ## Authentication
 
