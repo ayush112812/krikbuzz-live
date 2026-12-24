@@ -35,6 +35,10 @@ Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. T
 
 ## Evidence
 
+On 24 December 2026, `61d96a0` passed 245 distinct tests on Windows with Node 24.24.0, npm 11.21.3 and Edge. These included 116 unit, 3 contract, 91 integration and 35 browser cases. The delivery and prediction measurements appear under **Reserving dispatch capacity**.
+
+The browser reproduced a confirmed pick disappearing when an older settlement response arrived at the same delivery watermark. Merging receipts by game, innings and over fixed it. Other cases check a late confirmation after reconnect, switching accounts during a submission, zero points and an unplayed over after an early chase.
+
 The prediction checks on 24 December 2026 passed **235 distinct tests** locally on Windows with Node 24.24.0, npm 11.21.3 and Edge 159.0.4402.78. This includes 116 unit, 3 contract, 85 integration and 31 browser cases. The separate simulator and network measurements appear below.
 
 ### Earlier verification
@@ -194,6 +198,33 @@ Each run reports all 2,500 live receipts, including the first delivery. The per-
 `test:viewers` adds browser request patterns to the same nine windows. Fifty signed-in viewers open Predict, refresh their own results after settlement and wait for the new game's board before posting. Two extra guests reconnect on opposite hubs from 248 through 250 and check the reset. The driver validates private buckets, awards, guest responses, live deliveries and replay separately. These are HTTP and WebSocket clients. Playwright covers rendering and response races.
 
 The integration suite separately stresses the cutoff with six continuous submission loops across two pools and seven normal simulator ticks. This deliberately includes duplicate attempts. In a local `FOR SHARE` experiment, two writer statements timed out and the longest acknowledgement interval reached 5,181.80 ms. With `FOR UPDATE`, the same test completed 1,311 attempts, accepted 78 picks and peaked at 2,526.67 ms with no writer failures. Other cases use PostgreSQL waiters to check distinct fans, duplicate rollback, both first-ball orderings and a stale game header queued during rollover.
+
+### Reserving dispatch capacity
+
+On 24 December 2026, Windows loopback, Node 24.24.0 and npm 11.21.3, the original server (`5fdba62`, probes in `df24e96`) and `61d96a0` used the same seed, ranges, transport, publisher and connection budget. The three pairs alternated run order, starting with picks on the original server and with the control on the revised one. Each row covers 7,500 live receipts. Times in ms are medians of the three run statistics except Max, which includes every receipt.
+
+| Configuration        | Median |    p95 |    p99 |    Max | Individual p95s          |
+| -------------------- | -----: | -----: | -----: | -----: | ------------------------ |
+| Shared pool, control |  14.18 |  24.22 |  28.70 |  59.91 | 24.22 / 24.15 / 31.61    |
+| Shared pool, picks   |  13.54 | 121.19 | 153.28 | 243.15 | 121.19 / 121.38 / 113.70 |
+| Reserved, control    |  20.13 |  40.31 |  51.28 |  94.27 | 40.31 / 42.28 / 32.82    |
+| Reserved, picks      |  21.22 |  37.23 |  60.18 | 171.33 | 37.23 / 116.23 / 35.37   |
+
+All 30,000 receipts matched PostgreSQL in order. The longest acknowledgement interval was 2,686.32 ms. Loaded p95 fell 83.96 ms (69.3%) and p99 fell 93.10 ms (60.7%). The median rose 7.68 ms (56.7%). The unloaded median also rose 5.95 ms. With the reservation, picks added 5.4% to the control median. These runs do not establish a 1% difference.
+
+On 300 loaded hub deliveries per configuration, p95 combined checkout for the watermark and history fell from 106.54 to 0.24 ms. All 22 original deliveries with at least one receipt above 60 ms fell on burst ticks. The slowest reserved receipt came on ordinary sequence 260. Its COMMIT bracket took 158.39 ms and both PostgreSQL hints arrived about 158 ms after the pre-COMMIT sample. The cause of that delay is unknown.
+
+Peak observed pool queues were 22 before and after. Median POST time rose from 115.28 to 179.43 ms. Median ordinary and closing writer transactions went from 25.22 / 29.79 to 37.17 / 41.73 ms. In separate exploratory trials, loaded p95 was 57.18 ms with shared prediction locks alone and 19.16 ms with a reserved connection alone. The shared locks failed the sustained cutoff check above.
+
+To check host variability, the original server ran again after the three pairs per configuration. Control and loaded p95 were 36.26 and 202.83 ms. Loaded p95 checkout was 169.87 ms and median POST was 183.98 ms. All 5,000 receipts matched. The reservation isolates live reads but leaves one fewer request slot. These sequential runs cannot isolate a change in POST cost.
+
+In the browser-pattern check each run delivered 2,500 signed-in receipts plus 96 live guest receipts and four replays. All 450 picks and 350 settlement refreshes passed. Live p95 on the original, reserved and repeated original runs was 119.55 / 43.29 / 221.96 ms. Personal refresh p95 was 102.93 / 219.70 / 218.97 ms. Each hub made 210 standings reads including personal queries, up from eight without viewer reads. They repeat the aggregation, but keeping one database snapshot per request avoids mixing ranks and private results across a settlement.
+
+The distributed fault phases matched 2,164 receipts including 135 replays and all 30 Redis outage receipts. Maximum catch-up was 34.33 ms. The publisher cleared its three pending rows 1,541.49 ms after replacement began.
+
+The standalone timing and mixed runs peaked at 2,555.33 and 2,541.83 ms over 30 intervals each. The mixed run delivered 1,643 receipts including 12 replays. At 252 the deadline was 10 ms late. PostgreSQL, host wall and monotonic intervals were 2,484 / 2,483 / 2,483.51 ms. All stored delivery timestamps and subsequent deadlines agreed with the writer. The earlier 4,500 ms anomaly did not recur. The original report lacks paired clock samples for the preceding tick.
+
+The single-hub check delivered all 1,900 receipts including 60 replays. Ten clients reconnected across rollover in at most 94.93 ms. The separate reconnect script resumed through 5 and received 6 live. Its first tick started 4,999 ms after the initial fixture deadline, before any steady interval.
 
 ### Controlled failures
 
