@@ -1,6 +1,7 @@
 import Fastify from 'fastify'
 import { randomBytes } from 'node:crypto'
 import type { Writable } from 'node:stream'
+import { slidingWindow } from './limit.js'
 import { registerAuth } from './auth.js'
 import { registerMatches } from './matches.js'
 import { registerRealtime, type RealtimeOptions } from './realtime.js'
@@ -8,12 +9,13 @@ import type { HealthResponse } from '@krikbuzz/shared'
 import type { Storage } from './storage.js'
 
 export function createApp(
-  storage: Storage | Pick<Storage, 'check' | 'close'>,
+  storage: Pick<Storage, 'check' | 'close'> & Partial<Pick<Storage, 'db' | 'transport'>>,
   logging: boolean | Writable = true,
   key: Uint8Array = randomBytes(32),
   realtime?: RealtimeOptions,
 ) {
   const app = Fastify({
+    trustProxy: false,
     disableRequestLogging: true,
     requestIdHeader: false,
     logger: logging && {
@@ -47,16 +49,29 @@ export function createApp(
     return reply.code(500).send({ error: 'Internal server error' })
   })
   app.setNotFoundHandler((_request, reply) => reply.code(404).send({ error: 'Not found' }))
-  if ('db' in storage) {
-    registerAuth(app, storage.db, key)
-    registerMatches(app, storage.db, key)
-    registerRealtime(app, storage.db, realtime)
+  let subscribed: (() => boolean) | undefined
+  if (storage.db) {
+    const { db, transport } = storage
+    const reserve =
+      transport &&
+      slidingWindow(
+        transport.commands,
+        transport.namespace,
+        key,
+        'auth',
+        20,
+        realtime?.authWindowMs ?? 60000,
+      )
+    registerAuth(app, db, key, reserve)
+    registerMatches(app, db, key, transport?.cache)
+    subscribed = registerRealtime(app, db, realtime, transport)
   }
 
   app.get('/api/health', (): HealthResponse => ({ status: 'ok' }))
   app.get('/api/ready', async (_request, reply) => {
     try {
       await storage.check()
+      if (subscribed && !subscribed()) throw new Error('Subscription unavailable')
       return { status: 'ready' }
     } catch {
       return reply.code(503).send({ error: 'Storage unavailable' })

@@ -4,7 +4,9 @@ import { createStorage } from './storage.js'
 
 async function start() {
   const config = readConfig(process.env)
-  const app = createApp(createStorage(config), true, config.signingKey)
+  const app = createApp(createStorage(config), true, config.signingKey, {
+    instance: config.instance,
+  })
   try {
     await app.listen({ host: '127.0.0.1', port: config.port })
   } catch (error) {
@@ -22,6 +24,7 @@ async function start() {
   }
   process.once('SIGINT', shutdown)
   process.once('SIGTERM', shutdown)
+  process.once('disconnect', shutdown)
 }
 
 start().catch(() => {

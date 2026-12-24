@@ -172,6 +172,13 @@ it('throttles repeated attempts independently of public health', async () => {
     app.inject({ method: 'POST', url: '/api/auth/login', remoteAddress: '192.0.2.1', payload: {} })
   for (let i = 0; i < 20; i++) expect((await attempt()).statusCode).toBe(400)
   expect((await attempt()).statusCode).toBe(429)
+  const other = await app.inject({
+    method: 'POST',
+    url: '/api/auth/login',
+    remoteAddress: '192.0.2.2',
+    payload: {},
+  })
+  expect(other.statusCode).toBe(400)
   expect((await app.inject('/api/health')).body).toBe('{"status":"ok"}')
 })
 it('omits credentials, hashes and bearer values from actual logger output', async () => {

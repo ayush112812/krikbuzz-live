@@ -25,7 +25,7 @@ export async function simulatorStatus(db: NodePgDatabase) {
 }
 
 async function start() {
-  const pool = openPool(readConfig(process.env))
+  const pool = openPool(readConfig(process.env), 1)
   const db = drizzle(pool)
   const stop = new AbortController()
   const shutdown = () => stop.abort()

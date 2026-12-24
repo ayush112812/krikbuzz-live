@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { createAccount } from '../server/src/accounts.js'
 import { migrateDatabase, openPool } from '../server/src/storage.js'
@@ -5,6 +6,7 @@ import { migrateDatabase, openPool } from '../server/src/storage.js'
 // Never inherit a target from the caller's environment.
 export const fixture = {
   port: 4311,
+  namespace: 'test_' + randomUUID(),
   postgres: {
     connectionString: 'postgresql://krikbuzz_test@127.0.0.1:15433/krikbuzz_test',
     password: 'local-test',

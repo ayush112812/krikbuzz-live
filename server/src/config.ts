@@ -10,6 +10,14 @@ const settings = z.object({
     .transform(Number)
     .pipe(z.number().max(65535))
     .default(3000),
+  INSTANCE_ID: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,32}$/)
+    .default('api'),
+  REDIS_NAMESPACE: z
+    .string()
+    .regex(/^[a-zA-Z0-9_-]{1,64}$/)
+    .default('local'),
   DATABASE_URL: z.literal(localDatabase).default(localDatabase),
   DB_PASSWORD: z.string().min(1).default('local-app'),
   REDIS_URL: z.literal(localRedis).default(localRedis),
@@ -21,9 +29,12 @@ export interface Config {
   port: number
   postgres: { connectionString: string; password: string }
   redisUrl: string
+  namespace: string
 }
 
-export function readConfig(env: NodeJS.ProcessEnv): Config & { signingKey: Uint8Array } {
+export function readConfig(
+  env: NodeJS.ProcessEnv,
+): Config & { signingKey: Uint8Array; instance: string } {
   const parsed = settings.safeParse(env)
   if (!parsed.success) {
     const fields = parsed.error.issues.map((issue) => issue.path[0])
@@ -35,6 +46,8 @@ export function readConfig(env: NodeJS.ProcessEnv): Config & { signingKey: Uint8
   return {
     signingKey: JWT_SECRET ? Buffer.from(JWT_SECRET) : randomBytes(32),
     port: PORT,
+    instance: parsed.data.INSTANCE_ID,
+    namespace: parsed.data.REDIS_NAMESPACE,
     postgres: { connectionString: DATABASE_URL, password: DB_PASSWORD },
     redisUrl: REDIS_URL,
   }

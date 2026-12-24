@@ -1,3 +1,4 @@
+import type { RecentBalls } from './cache.js'
 import { matchesResponse } from '@krikbuzz/shared'
 import { and, eq } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
@@ -69,7 +70,12 @@ function unavailable(reply: FastifyReply, error: unknown) {
 
 type MatchRequest = { Params: { id: string }; Querystring: Record<string, unknown> }
 
-export function registerMatches(app: FastifyInstance, db: NodePgDatabase, key: Uint8Array) {
+export function registerMatches(
+  app: FastifyInstance,
+  db: NodePgDatabase,
+  key: Uint8Array,
+  cache?: RecentBalls,
+) {
   app.register(async (routes) => {
     routes.addHook('onRequest', async (_request, reply) => {
       reply.header('Cache-Control', 'no-store')
@@ -85,7 +91,7 @@ export function registerMatches(app: FastifyInstance, db: NodePgDatabase, key: U
       const since = cursor.safeParse(request.query.since)
       if (!since.success) return reply.code(400).send({ error: 'Invalid delivery cursor' })
       try {
-        const history = await replay(db, request.params.id, since.data)
+        const history = await replay(db, request.params.id, since.data, cache)
         if (!history) return reply.code(404).send(missing)
         return reply.type('application/json').send(history)
       } catch (error) {

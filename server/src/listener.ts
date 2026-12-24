@@ -10,7 +10,7 @@ const hint = z.object({ schema: z.string(), matchId: z.string(), seq: z.int().po
 export async function listenForBalls(
   pool: Pool,
   signal: AbortSignal,
-  log: FastifyBaseLogger,
+  log: Pick<FastifyBaseLogger, 'info' | 'warn'>,
   connected: (client: PoolClient) => void,
   notify: (matchId: string, seq: number) => void,
 ) {

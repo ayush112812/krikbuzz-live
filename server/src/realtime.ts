@@ -1,6 +1,7 @@
 import type { FastifyInstance } from 'fastify'
 import type { PoolClient } from 'pg'
 import { WebSocket, WebSocketServer } from 'ws'
+import { channel, hint, redisLink } from './redis.js'
 import { dispatcher } from './dispatch.js'
 import { listenForBalls } from './listener.js'
 import { cursor, highWater } from './replay.js'
@@ -8,6 +9,9 @@ import type { Storage } from './storage.js'
 import { subscription } from './subscription.js'
 
 export type RealtimeOptions = {
+  instance?: string
+  postgresHints?: boolean
+  authWindowMs?: number
   pollMs?: number
   heartbeatMs?: number
   maxBufferedBytes?: number
@@ -15,6 +19,8 @@ export type RealtimeOptions = {
   hooks?: {
     registered?: (socket: WebSocket) => Promise<void>
     captured?: (through: number) => Promise<void>
+    redisHint?: (seq: number) => boolean
+    status?: (read: () => HubStatus) => void
     listener?: (client: PoolClient) => void
     hint?: (seq: number) => boolean
     dispatch?: (since: number, through: number) => Promise<void>
@@ -23,10 +29,23 @@ export type RealtimeOptions = {
   }
 }
 
+export interface HubStatus {
+  active: number
+  slow: number
+  redisHints: number
+  malformed: number
+  subscriber?: { ready: boolean; errors: number } | undefined
+  commands?: { ready: boolean; errors: number } | undefined
+  cache?: { hits: number; misses: number } | undefined
+  database: { total: number; idle: number; waiting: number }
+  matches: Record<string, ReturnType<ReturnType<typeof dispatcher>['status']>>
+}
+
 export function registerRealtime(
   app: FastifyInstance,
   db: Storage['db'],
   options: RealtimeOptions = {},
+  transport?: Storage['transport'],
 ) {
   const { hooks } = options
   const { log } = app
@@ -41,9 +60,51 @@ export function registerRealtime(
   let listener: AbortController | undefined
   let listening: Promise<void> | undefined
   let stopping = false
+  let slow = 0
+  let redisHints = 0
+  let malformed = 0
+  const subscriber =
+    transport &&
+    redisLink(transport.url, async (client) => {
+      await client.subscribe(channel(transport.namespace), (raw) => {
+        try {
+          if (raw.length > 256) throw new Error('Oversized hint')
+          const { matchId, seq } = hint.parse(JSON.parse(raw))
+          redisHints++
+          if (hooks?.redisHint?.(seq) !== false) matches.get(matchId)?.wake(seq)
+        } catch {
+          if (++malformed === 1) log.warn('Invalid Redis delivery notification')
+        }
+      })
+      for (const match of matches.values()) match.wake()
+    })
+  app.addHook('onReady', async () => {
+    await Promise.all([transport?.commands.start(), subscriber?.start()])
+  })
+  const status = (): HubStatus => ({
+    active: server.clients.size,
+    slow,
+    redisHints,
+    malformed,
+    subscriber: subscriber?.status(),
+    commands: transport?.commands.status(),
+    cache: transport?.cache.status(),
+    database: {
+      total: db.$client.totalCount,
+      idle: db.$client.idleCount,
+      waiting: db.$client.waitingCount,
+    },
+    matches: Object.fromEntries([...matches].map(([id, match]) => [id, match.status()])),
+  })
+  hooks?.status?.(status)
+  const diagnostics = setInterval(
+    () => log.info({ instance: options.instance, ...status() }, 'Hub status'),
+    30000,
+  )
+  diagnostics.unref()
 
   function startListener() {
-    if (listener) return
+    if (listener || options.postgresHints === false || stopping) return
     listener = new AbortController()
     listening = listenForBalls(
       db.$client,
@@ -62,7 +123,16 @@ export function registerRealtime(
   function join(socket: WebSocket, id: string, since: number) {
     const match = matches.get(id) ?? dispatcher(db, id, log, options)
     matches.set(id, match)
-    const fan = subscription(socket, db, id, since, log, options.maxBufferedBytes)
+    const fan = subscription(
+      socket,
+      db,
+      id,
+      since,
+      log,
+      options.maxBufferedBytes,
+      transport?.cache,
+      () => slow++,
+    )
     match.fans.add(fan)
     hooks?.count?.(server.clients.size)
     log.info({ active: server.clients.size }, 'WebSocket registered')
@@ -137,6 +207,7 @@ export function registerRealtime(
   // for connections and before storage starts draining the pool.
   app.addHook('preClose', async () => {
     stopping = true
+    clearInterval(diagnostics)
     clearInterval(heartbeat)
     listener?.abort()
     for (const match of matches.values()) match.stop()
@@ -147,6 +218,7 @@ export function registerRealtime(
     }, 1000)
     await closed
     clearTimeout(deadline)
-    await listening
+    await Promise.all([listening, subscriber?.close()])
   })
+  return () => !subscriber || subscriber.status().ready
 }

@@ -1,4 +1,3 @@
-import rateLimit from '@fastify/rate-limit'
 import { loginRequest, signupRequest, type PublicUser } from '@krikbuzz/shared'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { FastifyInstance, FastifyReply, FastifyRequest } from 'fastify'
@@ -58,14 +57,25 @@ export function requireUser(db: NodePgDatabase, key: Uint8Array, role?: PublicUs
   }
 }
 
-export function registerAuth(app: FastifyInstance, db: NodePgDatabase, key: Uint8Array) {
+export function registerAuth(
+  app: FastifyInstance,
+  db: NodePgDatabase,
+  key: Uint8Array,
+  reserve?: (ip: string) => Promise<boolean>,
+) {
   app.decorateRequest('user', null)
   app.register(
     async (routes) => {
-      await routes.register(rateLimit, { max: 20, timeWindow: 60000 })
       const login = await passwordLogin(db)
-      routes.addHook('onRequest', async (_request, reply) => {
+      routes.addHook('onRequest', async (request, reply) => {
         reply.header('Cache-Control', 'no-store')
+        if (!reserve) return reply.code(503).send(unavailable)
+        try {
+          if (!(await reserve(request.ip)))
+            return reply.code(429).send({ error: 'Too many attempts. Try again later.' })
+        } catch {
+          return reply.code(503).send(unavailable)
+        }
       })
       routes.post('/signup', { bodyLimit: 8192 }, async (request, reply) => {
         const parsed = signupRequest.safeParse(request.body)

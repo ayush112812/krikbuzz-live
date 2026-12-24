@@ -2,11 +2,12 @@ import { fileURLToPath } from 'node:url'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { migrate } from 'drizzle-orm/node-postgres/migrator'
 import pg from 'pg'
-import { createClient } from 'redis'
+import { recentBalls } from './cache.js'
+import { redisLink } from './redis.js'
 import type { Config } from './config.js'
 import { withClient } from './transaction.js'
 
-export function openPool(config: Config) {
+export function openPool(config: Config, max = 5) {
   // pg would overwrite a separately supplied password with the URL's empty password.
   const url = new URL(config.postgres.connectionString)
   const pool = new pg.Pool({
@@ -15,7 +16,7 @@ export function openPool(config: Config) {
     database: url.pathname.slice(1),
     user: url.username,
     password: config.postgres.password,
-    max: 5,
+    max,
     connectionTimeoutMillis: 2000,
     query_timeout: 3000,
   })
@@ -33,18 +34,14 @@ export async function migrateDatabase(pool: pg.Pool) {
 
 export function createStorage(config: Config) {
   const pool = openPool(config)
-  const redis = createClient({
-    url: config.redisUrl,
-    socket: { connectTimeout: 2000, reconnectStrategy: false },
-    disableOfflineQueue: true,
-  })
-  redis.on('error', () => console.warn('Redis connection unavailable'))
+  const commands = redisLink(config.redisUrl)
+  const cache = recentBalls(commands, config.namespace)
 
   // Concurrent probes share one connection attempt. A later probe can retry after a failure.
   let probing: Promise<void> | undefined
   async function pingRedis() {
-    if (!redis.isOpen) await redis.connect()
-    const pong = await redis.withCommandOptions({ timeout: 2000 }).ping()
+    await commands.start()
+    const pong = await commands.run((c) => c.ping())
     if (pong !== 'PONG') throw new Error('Unexpected Redis response')
   }
   async function probe() {
@@ -55,6 +52,7 @@ export function createStorage(config: Config) {
   }
   return {
     db: drizzle(pool),
+    transport: { commands, cache, namespace: config.namespace, url: config.redisUrl },
     check() {
       probing ??= probe().finally(() => {
         probing = undefined
@@ -63,7 +61,7 @@ export function createStorage(config: Config) {
     },
     async close() {
       await probing?.catch(() => undefined)
-      if (redis.isOpen) redis.destroy()
+      await commands.close()
       await pool.end()
     },
   }

@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { sql } from 'drizzle-orm'
 import { readMigrationFiles } from 'drizzle-orm/migrator'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { seedDemo } from '../server/src/demo.js'
@@ -8,7 +9,7 @@ import { fixture, verifyDatabase } from './fixture.js'
 
 // Concurrent writers must be able to commit for real, so a rollback-only fixture won't work.
 // Give each run its own demo and real constraints without touching existing match history.
-export async function isolatedMatch(seed = 1) {
+export async function isolatedMatch(seed = 1, legacySource?: string) {
   const schema = 'simulation_' + randomUUID().replaceAll('-', '')
   function connect() {
     const pool = openPool(fixture)
@@ -30,7 +31,8 @@ export async function isolatedMatch(seed = 1) {
     await pool.query('CREATE SCHEMA ' + schema)
     created = true
     const migrationsFolder = fileURLToPath(new URL('../server/drizzle/', import.meta.url))
-    for (const migration of readMigrationFiles({ migrationsFolder })) {
+    const migrations = readMigrationFiles({ migrationsFolder })
+    for (const migration of legacySource ? migrations.slice(0, 3) : migrations) {
       for (const statement of migration.sql) {
         // Drizzle qualifies foreign keys with the default schema.
         await pool.query(
@@ -40,8 +42,29 @@ export async function isolatedMatch(seed = 1) {
         )
       }
     }
-    await seedDemo(db, seed)
-    return { pool, db, connect, close }
+    if (legacySource) {
+      if (!/^simulation_[a-f0-9]{32}$/.test(legacySource))
+        throw new Error('Expected fixture schema')
+      await db.transaction(async (tx) => {
+        for (const table of ['matches', 'games', 'balls', 'innings_summaries']) {
+          // Project real deliveries into the old schema without post-migration columns.
+          await tx.execute(
+            sql.raw(
+              'INSERT INTO ' +
+                table +
+                ' SELECT (jsonb_populate_record(NULL::' +
+                table +
+                ', to_jsonb(src))).* FROM ' +
+                legacySource +
+                '.' +
+                table +
+                ' src',
+            ),
+          )
+        }
+      })
+    } else await seedDemo(db, seed)
+    return { schema, pool, db, connect, close }
   } catch (error) {
     await close()
     throw error

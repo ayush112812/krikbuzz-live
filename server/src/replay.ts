@@ -1,3 +1,4 @@
+import type { RecentBalls } from './cache.js'
 import { Readable } from 'node:stream'
 import { deliveryDetails, publicBall, publicScore, type PublicBall } from '@krikbuzz/shared'
 import { and, asc, eq, gt, lte } from 'drizzle-orm'
@@ -59,10 +60,11 @@ export async function highWater(db: NodePgDatabase, id: string) {
   return match?.latestSeq
 }
 
-export async function replay(db: NodePgDatabase, id: string, since: number) {
+export async function replay(db: NodePgDatabase, id: string, since: number, cache?: RecentBalls) {
   const through = await highWater(db, id)
   if (through === undefined) return null
-  let page = await readBallBatch(db, id, since, through)
+  let page =
+    (await cache?.read(db, id, since, through)) ?? (await readBallBatch(db, id, since, through))
   if (since + page.length >= through) return { balls: page }
 
   // Fastify pipes this stream and destroys it on disconnect. Each bounded

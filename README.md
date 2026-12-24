@@ -22,13 +22,15 @@ The seed creates `demo` and its first game once. Rerunning it preserves existing
 
 Local defaults work without a configuration file or cloud keys. See [.env.example](.env.example) for optional settings and reserved provider fields. The example passwords are for local development only. Set `DB_PASSWORD` before the first database start if overriding it. PostgreSQL retains its roles on the named volume.
 
-`npm.cmd run dev` starts the client, API and a separate simulator. The simulator targets one delivery every 2.5 seconds even with no browsers open. Use `npm.cmd run simulator` to run just the writer after migration and seeding. `npm.cmd run simulator:status` reports the latest committed sequence and delivery time, and exits nonzero if the demo is missing or stalled.
+`npm.cmd run dev` starts the client, one API, one simulator and an ordered Redis publisher. The simulator targets one delivery every 2.5 seconds even with no browsers open. Use `npm.cmd run simulator` to run just the writer after migration and seeding. `npm.cmd run simulator:status` reports the latest committed sequence and delivery time, and exits nonzero if the demo is missing or stalled.
+
+For two independent API and WebSocket processes, use `npm.cmd run dev:distributed` in place of `npm.cmd run dev` after migration and seeding. Vite proxies to the first API. The two direct loopback ports default to 3000 and 3001. Set `PORT`, `PORT_B`, `INSTANCE_ID` and `INSTANCE_ID_B` to change them. Both APIs share one temporary signing key unless you supply `JWT_SECRET`. Keep `REDIS_NAMESPACE` identical across the APIs and publisher. Use `npm.cmd run publisher` to start just the publisher.
 
 Stop the local processes with Ctrl+C. Restarting resumes from the last commit without filling in missed time. Run `docker compose --profile test stop` to stop the containers and retain their data. See [testing](TESTING.md) and [architecture](ARCHITECTURE.md).
 
 ## Accounts
 
-`POST /api/auth/signup` takes `email`, `name` and an 8–256 character `password`. `POST /api/auth/login` takes `email` and `password`. Both return a token and a public user profile. Public signup always creates a fan.
+`POST /api/auth/signup` takes `email`, `name` and an 8–256 character `password`. `POST /api/auth/login` takes `email` and `password`. Both return a token and a public user profile. Public signup always creates a fan. Both routes share 20 attempts per IP per minute across the APIs. A Redis outage makes signup and login temporarily unavailable. Guest scores and replay continue from PostgreSQL.
 
 For a controlled local account, set `ACCOUNT_EMAIL`, `ACCOUNT_NAME` and `ACCOUNT_PASSWORD` privately in the ignored root `.env`. Run `npm.cmd run account:create -- admin` or `npm.cmd run account:create -- fan`, then remove those three values. The command never updates an existing account. There is no public admin signup.
 
@@ -64,4 +66,4 @@ The check reads the demo score, receives two deliveries and disconnects for seve
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace, storage, authentication, mobile scoreboard, account and status views, cricket engine, generator, simulator, APIs, WebSocket transport, tests and CI. Codex checked strike rotation against a hand-scored over and compared resumed play with uninterrupted scoring. A row lock alone would let two workers play successive balls on one tick, so both check the deadline under that lock. Fault tests checked that failed transactions release locks. Browser tests verified that older deliveries without player figures can recover from a snapshot without skipping replay.
+Codex implemented the workspace, storage, authentication, mobile scoreboard, account and status views, cricket engine, generator, simulator, APIs, WebSocket transport, Redis publisher, shared limiter, tests and CI. A cache length check alone would accept a valid-looking ball with the wrong score. Codex added PostgreSQL checks on immutable facts and tested corrupted entries and interrupted publication. Codex checked strike rotation against a hand-scored over and compared resumed play with uninterrupted scoring. A row lock alone would let two workers play successive balls on one tick, so both check the deadline under that lock. Fault tests checked that failed transactions release locks. Browser tests verified that older deliveries without player figures can recover from a snapshot without skipping replay.

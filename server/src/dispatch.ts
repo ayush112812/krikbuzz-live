@@ -1,5 +1,6 @@
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { FastifyBaseLogger } from 'fastify'
+import { databaseTimeout } from './transaction.js'
 import { highWater, readBallBatch } from './replay.js'
 import type { RealtimeOptions } from './realtime.js'
 import type { Subscription } from './subscription.js'
@@ -14,13 +15,25 @@ export function dispatcher(
   let cursor: number | undefined
   let target = 0
   let pending = false
+  let hinted = false
+  let recovered = 0
+  let readFailures = 0
+  let timeouts = 0
   let running = false
   let failures = 0
   let lastLog = 0
   let timer: NodeJS.Timeout | undefined
 
   function status() {
-    return { latest: target, dispatched: cursor, lag: target - (cursor ?? target), fans: fans.size }
+    return {
+      recovered,
+      readFailures,
+      timeouts,
+      latest: target,
+      dispatched: cursor,
+      lag: target - (cursor ?? target),
+      fans: fans.size,
+    }
   }
 
   async function drain() {
@@ -28,6 +41,8 @@ export function dispatcher(
     try {
       while (fans.size && pending && cursor !== undefined) {
         pending = false
+        const reconciling = !hinted
+        hinted = false
         const latest = await highWater(db, matchId)
         if (latest === undefined) throw new Error('Match unavailable')
         target = Math.max(latest, target)
@@ -38,6 +53,7 @@ export function dispatcher(
           for (const ball of batch) {
             const payload = JSON.stringify(ball)
             for (const fan of fans) fan.offer(ball.seq, payload)
+            if (reconciling) recovered++
             cursor = ball.seq
             hooks?.dispatched?.(cursor)
           }
@@ -48,7 +64,9 @@ export function dispatcher(
         }
         failures = 0
       }
-    } catch {
+    } catch (error) {
+      if (databaseTimeout(error)) timeouts++
+      readFailures++
       if (++failures === 1 || failures % 20 === 0)
         log.warn({ ...status(), failures }, 'Delivery reconciliation failed, retrying on next poll')
     } finally {
@@ -60,6 +78,7 @@ export function dispatcher(
   // raise the committed target. The next tick also retries any failed read.
   function wake(seq?: number) {
     if (cursor === undefined || (seq !== undefined && seq <= cursor)) return
+    if (seq !== undefined) hinted = true
     pending = true
     if (!running) void drain()
   }

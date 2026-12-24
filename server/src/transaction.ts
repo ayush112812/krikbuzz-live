@@ -22,6 +22,15 @@ export async function withClient<T>(pool: pg.Pool, run: (client: pg.PoolClient) 
   }
 }
 
+export function databaseTimeout(error: unknown) {
+  const cause = error instanceof Error && error.cause ? error.cause : error
+  return (
+    cause instanceof Error &&
+    (/timeout|timed out/i.test(cause.message) ||
+      ('code' in cause && ['55P03', '57014'].includes(String(cause.code))))
+  )
+}
+
 export class CommitUnconfirmed extends Error {
   constructor(cause: unknown) {
     super('Database commit acknowledgement unavailable', { cause })

@@ -1,25 +1,28 @@
 # Architecture
 
-```text
-React → Vite /api and /ws → Fastify
-                            ├─ POST /api/auth/signup and /api/auth/login → PostgreSQL
-                            ├─ GET /api/matches and /api/matches/:id/balls → PostgreSQL
-                            ├─ POST /api/matches/:id/simulate → admin guard → delivery writer
-                            ├─ GET /api/health → process status
-                            └─ GET /api/ready  → PostgreSQL + Redis
-Simulator → delivery writer → PostgreSQL transaction
-                               ├─ lock match, apply delivery, increment latest_seq
-                               └─ commit ball, checkpoint, game changes and NOTIFY
-                                                            ↓
-PostgreSQL latest_seq ← 250 ms poll ──→ per-match dispatcher ← LISTEN
-PostgreSQL balls ──→ verified ranges ──→ live fan-out + per-socket replay
-                                                ↓
-                                      /ws → browser cursor
+```mermaid
+flowchart TD
+  Simulator[One simulator] --> Writer[Lock match, score, allocate sequence]
+  Admin[Authorized manual tick] --> Writer
+  Writer --> PG[(PostgreSQL history, checkpoint and published_at)]
+  PG -->|NOTIFY and 250 ms sweep| Publisher[Ordered publisher per match]
+  Cutover[Migration saves publish_after] --> Publisher
+  Publisher -->|Lease check and atomic write| Redis[(Redis Pub/Sub and recent 1,000)]
+  Redis -->|Publish succeeds| Ack[Mark published_at]
+  Ack --> PG
+  Redis -->|Hint| A[Fastify A, ordered dispatcher and sockets]
+  Redis -->|Hint| B[Fastify B, ordered dispatcher and sockets]
+  PG -->|LISTEN, 250 ms reconciliation and replay| A
+  PG -->|LISTEN, 250 ms reconciliation and replay| B
+  Fan[Fan via same-origin HTTP and WebSocket] --> A
+  Fan -->|Resume with last applied sequence| B
+  A --> Auth[Shared Redis auth limit and signing configuration]
+  B --> Auth
 ```
 
 The client and API share a strict health response contract. Vite serves the client on loopback and proxies relative API requests and WebSocket upgrades. No provider configuration enters the client.
 
-Fastify owns the storage lifecycle. Health always returns HTTP 200 with `{"status":"ok"}` while the server is accepting requests. Readiness runs a PostgreSQL query and a Redis ping concurrently. Concurrent probes share the same work. A failure returns 503 and the next probe retries. Shutdown drains requests and releases both clients.
+Fastify owns the storage lifecycle. Health always returns HTTP 200 with `{"status":"ok"}` while the server is accepting requests. Readiness runs a PostgreSQL query and a Redis ping concurrently and checks the subscription. Publisher progress is reported separately. Concurrent probes share the same work. A failure returns 503 and the next probe retries. Shutdown drains requests and releases both clients.
 
 PostgreSQL is the durable store. Redis is replaceable. Compose binds development services to loopback on ports 15432 and 6379. The test profile uses separate containers, volumes and ports 15433 and 56379. Each database has its own non-superuser owner and password. The test verifies its identity before migrating.
 
@@ -29,7 +32,7 @@ Drizzle runs versioned SQL explicitly. Generate changes with `npm run db:generat
 
 `matches` owns the stable public ID, current scorecard, scheduling state and integer `latest_seq`. Each `games` row is keyed by match and game number. The primary key on `balls(match_id, seq)` orders replay across games. A PostgreSQL integer fits exactly in a JSON number.
 
-Each ball records physical runs independently of bat runs and extras. Game and over indexes support statistics pinned to a game and sequence. Partial indexes cover unpublished balls, pending commentary, processing leases, unsettled picks and scored picks. Publication and commentary workers are pending.
+Each ball records physical runs independently of bat runs and extras. Game and over indexes support statistics pinned to a game and sequence. Partial indexes cover unpublished balls, pending commentary, processing leases, unsettled picks and scored picks. Commentary processing remains pending.
 
 `users` enforces normalized unique emails and fan/admin roles. Predictions reference a user and game and allow one bucket per user, game, innings and over. Chat references the same owners. Each innings summary references a game and the final delivery in its match.
 
@@ -90,9 +93,34 @@ Each connection attempt has its own generation so old responses, timers and call
 
 Scrolling back or pausing holds the reading window while the live cursor continues. Only connection changes and selected live events such as wickets and over completions get polite announcements. Replay stays quiet.
 
-### Distributed transport boundary
+### Publication and recovery
 
-`published_at` stays null. Neither PostgreSQL notification nor a local socket write acknowledges distributed publication. A future ordered publisher can read pending rows, publish via Redis and mark success in order. Each API can feed those hints to the same dispatcher and keep PostgreSQL reconciliation for duplicates and loss. Distributed fan-out and Redis replay caching remain pending.
+Migration 0003 takes the match table lock first and saves each existing `latest_seq` as `publish_after` in the migration transaction. A writer that already holds the lock completes first. A later writer waits and produces eligible work. New matches start at zero. The migration leaves historical `published_at` values null, preserves commentary and summaries and never reruns on publisher restart. Restart any older application processes when upgrading the schema.
+
+A separate worker listens for commits. Startup, listener recovery and a non-overlapping 250 ms scan feed one drain per match. The partial index seeks the first null `published_at` above the boundary. An ordered prefix lets the worker calculate lag from that first pending row without counting the full history. Each drain processes up to 64 rows, rechecking the earliest pending sequence each time.
+
+Before reading, the worker obtains a two-second Redis lease with a random token. A Lua script checks that token, updates the cache, then publishes only `{matchId, seq}`. Release also checks ownership. Redis calls run between database statements, outside transactions. An expired owner cannot publish under a replacement’s lease. A failed operation leaves the row pending. A crash after publication and before the database update can repeat a hint. The timestamp records a successful Redis operation even with zero subscribers. It cannot prove fan receipt.
+
+Both API processes own a command connection and a distinct subscription to the same namespaced channel. Valid hints wake the existing dispatcher. Each hub verifies the PostgreSQL watermark and consecutive rows independently. Older hints cannot move a cursor backwards. Lost hints and disconnected Redis subscribers are covered by PostgreSQL LISTEN and polling. Either API can serve a reconnect from the same committed history, so sticky sessions are unnecessary.
+
+### Replay cache
+
+HTTP and socket replay first pin H in PostgreSQL. For up to 1,000 deliveries the Redis sorted set maps decimal sequence members to numeric scores and a hash stores their public JSON. The script trims both keys together, discards mismatched structures after eviction and expires idle keys after a day. A retry of a pending ball preserves completed text.
+
+A hit requires the full ordered suffix through H, matching identifiers and validated public payloads. The publisher stores a SHA-256 digest of immutable public facts alongside its acknowledgement. A narrow PostgreSQL read checks those digests and current commentary fields. This costs a database round trip on hits while avoiding full score JSON reads. Missing acknowledgements, stale commentary, malformed values, timeouts and gaps all fall back to complete PostgreSQL replay. Live dispatch reads PostgreSQL directly.
+
+### Resource limits and diagnostics
+
+| Process             | PostgreSQL slots including LISTEN | Redis connections |
+| ------------------- | --------------------------------: | ----------------: |
+| Each Fastify API    |      5, one listener while active |                 2 |
+| Publisher           |                   3, one listener |                 1 |
+| Simulator           |                                 1 |                 0 |
+| Total with two APIs |                                14 |                 5 |
+
+Future workers need a separate connection budget. Redis has no offline queue, at most 128 outstanding commands per client, 500 ms connect and subscribe deadlines and 100–2,000 ms exponential reconnect delays. A missing reply closes the affected connection after 350 ms, or 120 ms for replay. Each fresh subscription triggers reconciliation. During a Redis outage, the writer continues and guests can follow the match. The publisher drains pending work after recovery.
+
+Every 30 seconds hub logs report connection and cache counters, active sockets, slow readers, pool usage, dispatch position and how many balls were recovered by reconciliation. Publisher logs report the cutoff, latest commit, acknowledged prefix, pending count, delivery age and Redis state. Check both processes alongside readiness. Two processes on one host demonstrate horizontal fan-out. A host outage still takes down the entire local stack.
 
 ## T20 scoring
 
@@ -110,7 +138,7 @@ The shared `predictionWindow` returns just the upcoming over. The first attempt 
 
 ## Authentication
 
-Shared Zod contracts trim and lowercase email and strip unrecognized input. Signup explicitly selects the fan role. Argon2id uses a random salt and memory-hard hashing (19 MiB, two passes, one lane). Hashing happens before the insert. A unique email constraint and `ON CONFLICT DO NOTHING` resolve races without overwriting accounts. Unknown logins still verify a dummy hash. Each API process limits auth traffic by source IP to 20 attempts per minute. A trusted proxy and shared limiter will be needed before scaling out.
+Shared Zod contracts trim and lowercase email and strip unrecognized input. Signup explicitly selects the fan role. Argon2id uses a random salt and memory-hard hashing (19 MiB, two passes, one lane). Hashing happens before the insert. A unique email constraint and `ON CONFLICT DO NOTHING` resolve races without overwriting accounts. Unknown logins still verify a dummy hash. Both APIs share 20 signup or login attempts per source IP in a rolling 60 seconds. A Redis script uses server time, prunes expired entries and reserves a unique request ID atomically. The key contains an HMAC of the scope and IP. Rejected attempts return 429. If Redis cannot confirm capacity, authentication returns 503. Losing Redis data resets the window. Fastify ignores forwarding headers by default. Before enabling a proxy in front of the API, restrict direct access and trust only the actual proxy address with sanitized forwarding headers. Local Vite traffic shares its loopback address.
 
 HS256 tokens contain a UUID subject, issuer, audience, issue time and 30-minute expiry. The Bearer guard validates these fields and the signature before reading the current role from PostgreSQL. Demotion takes effect on the next guarded request. Manual simulation checks this role before match lookup and accepts an empty request or `{}`. Client-supplied outcomes and query options are rejected. Logs omit request bodies and authorization headers.
 

@@ -22,7 +22,8 @@ jobs:
       - run: npm run build
       - run: docker compose --profile test config --quiet
       - run: docker compose --profile test up -d --wait postgres-test redis-test
-      - run: npm run test:integration
+      - name: Verify transactions, Redis publication and two-process recovery
+        run: npm run test:integration
       - run: npx playwright install --with-deps chromium
       - run: npm run test:e2e
       - if: always()

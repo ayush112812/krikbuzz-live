@@ -17,7 +17,10 @@ export const test = base.extend<{
     async ({ baseURL, seed }, use) => {
       if (!baseURL || new URL(baseURL).hostname !== '127.0.0.1') throw new Error('Loopback only')
       const match = await isolatedMatch(seed)
-      const app = createApp({ ...createStorage(fixture), db: match.db }, false)
+      const app = createApp(
+        { ...createStorage({ ...fixture, namespace: match.schema }), db: match.db },
+        false,
+      )
       try {
         await app.listen({ host: '127.0.0.1', port: fixture.port })
         let clock = Date.now()

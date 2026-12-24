@@ -49,6 +49,7 @@ export const matches = pgTable(
     bowlingTeam: text('bowling_team').notNull(),
     currentGameId: integer('current_game_id').notNull().default(1),
     latestSeq: count('latest_seq'),
+    publishAfter: count('publish_after'),
     innings: integer().notNull().default(1),
     legalBalls: count('legal_balls'),
     overStarted: boolean('over_started').notNull().default(false),
@@ -64,6 +65,7 @@ export const matches = pgTable(
     updatedAt: time('updated_at').notNull().defaultNow(),
   },
   (t) => [
+    check('publication_boundary', sql`${t.publishAfter} between 0 and ${t.latestSeq}`),
     check(
       'match_state',
       sql`${t.innings} in (1,2) and ${t.legalBalls} between 0 and 120 and ${t.wickets} between 0 and 10 and ${t.runs} >= 0 and ${t.latestSeq} >= 0 and ${t.target} > 0`,
@@ -138,6 +140,7 @@ export const balls = pgTable(
     scoreAfter: jsonb('score_after').notNull(),
     createdAt: created(),
     publishedAt: time('published_at'),
+    publicationDigest: text('publication_digest'),
     commentary: text(),
     commentaryStatus: text('commentary_status').notNull().default('pending'),
     commentaryClaimId: uuid('commentary_claim_id'),

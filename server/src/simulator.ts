@@ -1,6 +1,6 @@
 import { CheckpointError } from './checkpoint.js'
 import { type advanceMatch, intervalMs } from './writer.js'
-import { CommitUnconfirmed } from './transaction.js'
+import { CommitUnconfirmed, databaseTimeout } from './transaction.js'
 
 function waitForTick(ms: number, signal: AbortSignal) {
   return new Promise<void>((resolve) => {
@@ -25,12 +25,7 @@ function failureReason(
   if (error instanceof CheckpointError) return 'invalid-checkpoint'
   if (error instanceof CommitUnconfirmed) return 'commit-unconfirmed'
   const cause = error instanceof Error && error.cause ? error.cause : error
-  if (
-    cause instanceof Error &&
-    (cause.message === 'Query read timeout' ||
-      ('code' in cause && ['55P03', '57014'].includes(String(cause.code))))
-  )
-    return 'database-timeout'
+  if (databaseTimeout(error)) return 'database-timeout'
   if (
     cause instanceof Error &&
     'code' in cause &&

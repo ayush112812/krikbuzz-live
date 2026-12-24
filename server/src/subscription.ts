@@ -2,6 +2,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { FastifyBaseLogger } from 'fastify'
 import { WebSocket } from 'ws'
+import type { RecentBalls } from './cache.js'
 import { readBallBatch } from './replay.js'
 
 export function subscription(
@@ -11,6 +12,8 @@ export function subscription(
   since: number,
   log: FastifyBaseLogger,
   maxBytes = 512 * 1024,
+  cache?: RecentBalls,
+  slow?: () => void,
 ) {
   let lastSent = since
   let target = since
@@ -20,6 +23,7 @@ export function subscription(
   function send(payload: string) {
     if (!open()) return false
     if (socket.bufferedAmount + Buffer.byteLength(payload) > maxBytes) {
+      slow?.()
       log.warn({ lastSent, queued: socket.bufferedAmount }, 'Slow WebSocket reader')
       socket.close(1013, 'Resume from last applied delivery')
       return false
@@ -46,8 +50,12 @@ export function subscription(
     buffering = true
     // The buffer is a range in durable history. Re-read it in small pages even
     // when notifications during replay are duplicated, sparse or out of order.
+    // Check the entire pinned suffix once. A miss switches this replay to PostgreSQL.
+    let cached = lastSent < target ? await cache?.read(db, matchId, lastSent, target) : undefined
     while (open() && lastSent < target) {
-      const batch = await readBallBatch(db, matchId, lastSent, Math.min(target, lastSent + 64))
+      const batch =
+        cached ?? (await readBallBatch(db, matchId, lastSent, Math.min(target, lastSent + 64)))
+      cached = undefined
       for (const ball of batch) {
         if (!open()) return
         const payload = JSON.stringify(ball)

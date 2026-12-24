@@ -3,7 +3,6 @@
   "private": true,
   "type": "module",
   "dependencies": {
-    "@fastify/rate-limit": "10.3.0",
     "@krikbuzz/shared": "0.0.0",
     "argon2": "0.44.0",
     "drizzle-orm": "0.45.2",

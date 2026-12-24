@@ -23,7 +23,7 @@ npm.cmd run test:e2e
 
 The browser check starts its own API and Vite on loopback ports 4311 and 4312. Keep the test services running. Each browser test owns a fresh schema in the verified test database. The fixtures use the real delivery writer with controlled deadlines. Run the suites in sequence to avoid competing with the timed checks. The example uses installed Edge. For bundled Chromium, leave `PLAYWRIGHT_CHANNEL` unset and run `npx playwright install chromium` first. CI uses Chromium on Ubuntu.
 
-Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. The integration suite uses its own PostgreSQL and Redis fixtures and never resets a database. To check development storage, follow the [startup instructions](README.md) and run these in a second terminal.
+Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. The integration suite uses isolated PostgreSQL schemas and Redis namespaces. The Redis restart test launches its own loopback container from the Compose test image with `--pull=never`, pauses commands and replaces that container on the same port. Keep Docker available to the test runner. It leaves Compose services and volumes alone. To check development storage, follow the [startup instructions](README.md) and run these in a second terminal.
 
 ```powershell
 (Invoke-WebRequest http://127.0.0.1:3000/api/health).Content
@@ -110,7 +110,15 @@ Ten clients disconnected for 15.015 seconds and replayed all 60 missed receipts 
 
 Across 1,840 live receipts and 60 replays there were zero missing, duplicated, out-of-order or invalid receipts and no unexpected disconnections. Every live upper bound was below one second. Neither timing series had negative values. The COMMIT bracket was 2.01–12.34 ms and the longest interval between acknowledgements was 2,521.39 ms.
 
-This measures a single local API on loopback. Internet latency, TLS, multiple instances and distributed publication still need separate verification.
+This table measures a single local API on loopback. Internet latency and TLS still need separate verification.
+
+## Distributed integration
+
+`npm.cmd run test:integration` launches real Fastify children with separate ports, pools and subscriptions. In the Redis isolation case PostgreSQL hints are disabled and polling is set to 60 seconds. Both clients stay at zero until an independent publisher starts. Both then receive sequence 1, miss hint 2 and recover 2 before 3. A separate test restores normal polling, suppresses the last hint and fails the first history read. IPC controls these experiments without exposing a test route.
+
+The migration test upgrades a schema with 130 unpublished balls while the next writer waits. Only 131 and 132 publish, with a worker restart between them. Process exits immediately before and after Redis leave all three test rows pending. Two replacement publishers recover in order. The second crash produces two hints for sequence 1 and one client delivery. Further tests interrupt a PostgreSQL read, reject a Redis script and hold the publisher while new deliveries commit.
+
+The cache tests use 1,001 real deliveries. They compare HTTP and socket results against PostgreSQL, including corrupted score and game data, missing tails, separate key eviction, commentary changes and a stale retry. A short test window exercises concurrent signup and login attempts across both API ports. Direct clients cannot change their limit with forwarding headers.
 
 ## Live browser checks
 
