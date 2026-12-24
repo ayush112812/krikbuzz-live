@@ -2,9 +2,8 @@ import { expect, test as base } from '@playwright/test'
 import { sql } from 'drizzle-orm'
 import { matchTransaction } from '../server/src/transaction.js'
 import { createApp } from '../server/src/app.js'
-import { createStorage } from '../server/src/storage.js'
 import { advanceMatch, intervalMs } from '../server/src/writer.js'
-import { fixture } from './fixture.js'
+import { fixture, testStorage } from './fixture.js'
 import { isolatedMatch } from './match-fixture.js'
 
 // The browser runs through the real Vite proxy. Only the test process controls delivery timing.
@@ -17,10 +16,7 @@ export const test = base.extend<{
     async ({ baseURL, seed }, use) => {
       if (!baseURL || new URL(baseURL).hostname !== '127.0.0.1') throw new Error('Loopback only')
       const match = await isolatedMatch(seed)
-      const app = createApp(
-        { ...createStorage({ ...fixture, namespace: match.schema }), db: match.db },
-        false,
-      )
+      const app = createApp(await testStorage(match.schema), false)
       try {
         await app.listen({ host: '127.0.0.1', port: fixture.port })
         let clock = Date.now()

@@ -33,7 +33,10 @@ export async function migrateDatabase(pool: pg.Pool) {
 }
 
 export function createStorage(config: Config) {
-  const pool = openPool(config)
+  // Keep the five-session budget. Only the serialized live delivery reads
+  // use the reserved slot, even when HTTP and LISTEN occupy all four others.
+  const pool = openPool(config, 4)
+  const live = openPool(config, 1)
   const commands = redisLink(config.redisUrl)
   const cache = recentBalls(commands, config.namespace)
 
@@ -52,6 +55,7 @@ export function createStorage(config: Config) {
   }
   return {
     db: drizzle(pool),
+    live: drizzle(live),
     transport: { commands, cache, namespace: config.namespace, url: config.redisUrl },
     check() {
       probing ??= probe().finally(() => {
@@ -62,7 +66,7 @@ export function createStorage(config: Config) {
     async close() {
       await probing?.catch(() => undefined)
       await commands.close()
-      await pool.end()
+      await Promise.all([pool.end(), live.end()])
     },
   }
 }

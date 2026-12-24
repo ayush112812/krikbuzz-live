@@ -3,8 +3,8 @@ import type { Socket } from 'node:net'
 import { createApp } from '../../server/src/app.js'
 import { startPublisher } from '../../server/src/publisher.js'
 import type { HubStatus } from '../../server/src/realtime.js'
-import { createStorage, openPool } from '../../server/src/storage.js'
-import { fixture, verifyDatabase } from '../fixture.js'
+import { openPool } from '../../server/src/storage.js'
+import { fixture, testStorage, verifyDatabase } from '../fixture.js'
 import type { Setup } from './cluster.js'
 import { clock, observePool } from './probes.js'
 
@@ -34,11 +34,8 @@ async function launch(options: Setup) {
     process.send!({ pid: process.pid })
     return
   }
-  const storage = createStorage(config)
+  const storage = await testStorage(schema, redisUrl, role)
   let metrics: ReturnType<typeof observePool> | undefined
-  storage.db.$client.options.options = search
-  storage.db.$client.options.application_name = schema + '_' + role
-  await verifyDatabase(storage.db.$client)
   let status!: () => HubStatus
   let slow: Socket | undefined
   let corked = false
@@ -83,7 +80,7 @@ async function launch(options: Setup) {
         corked = true
       }
       if (command === 'uncork') slow?.uncork()
-      if (command === 'start') metrics ??= observePool(storage.db.$client)
+      if (command === 'start') metrics ??= observePool(storage.db.$client, storage.live.$client)
       process.send!({
         ...status(),
         clock: clock(),

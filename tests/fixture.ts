@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import type pg from 'pg'
 import { createAccount } from '../server/src/accounts.js'
-import { migrateDatabase, openPool } from '../server/src/storage.js'
+import { createStorage, migrateDatabase, openPool } from '../server/src/storage.js'
 
 // Never inherit a target from the caller's environment.
 export const fixture = {
@@ -25,6 +25,23 @@ export async function verifyDatabase(pool: pg.Pool) {
     rows[0].rolsuper !== false
   )
     throw new Error('Unexpected test database or role')
+}
+
+// HTTP, live dispatch and LISTEN must all see the same isolated match.
+export async function testStorage(schema: string, redisUrl = fixture.redisUrl, role = 'test') {
+  if (!/^simulation_[0-9a-f]{32}$/.test(schema)) throw new Error('Expected fixture schema')
+  const storage = createStorage({ ...fixture, namespace: schema, redisUrl })
+  try {
+    for (const pool of [storage.db.$client, storage.live.$client]) {
+      pool.options.options = '-c search_path=' + schema
+      pool.options.application_name = schema + '_' + role
+      await verifyDatabase(pool)
+    }
+    return storage
+  } catch (error) {
+    await storage.close()
+    throw error
+  }
 }
 
 // Drizzle query errors can include the bound hash. Keep fixture failures

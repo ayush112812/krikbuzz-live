@@ -10,8 +10,7 @@ import { SignJWT } from 'jose'
 import { afterEach, beforeEach, expect, it } from 'vitest'
 import { createApp } from '../../server/src/app.js'
 import { advanceMatch } from '../../server/src/writer.js'
-import { createStorage } from '../../server/src/storage.js'
-import { fixture as services, createTestAccount } from '../fixture.js'
+import { testStorage, createTestAccount } from '../fixture.js'
 import { isolatedMatch } from '../match-fixture.js'
 
 const key = randomBytes(32)
@@ -22,11 +21,7 @@ let origin: string
 
 beforeEach(async () => {
   fixture = await isolatedMatch()
-  app = createApp(
-    { ...createStorage({ ...services, namespace: fixture.schema }), db: fixture.db },
-    false,
-    key,
-  )
+  app = createApp(await testStorage(fixture.schema), false, key)
   origin = await app.listen({ host: '127.0.0.1', port: 0 })
 })
 

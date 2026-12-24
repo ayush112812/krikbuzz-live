@@ -19,6 +19,86 @@ afterEach(async () => {
   await c.close()
 })
 
+it('delivers while every request slot is blocked and rejects the queued late picks', async () => {
+  const hub = await c.worker('A')
+  const [fan] = await c.connect(hub.origin, 0)
+  await eventually(
+    async () =>
+      (
+        await c.pool.query(
+          "select 1 from pg_stat_activity where application_name=$1 and query='LISTEN krikbuzz_balls' and state='idle'",
+          [c.schema + '_A'],
+        )
+      ).rowCount === 1,
+  )
+  const tokens = await c.players(4)
+  const blocker = await c.pool.connect()
+  async function submit(token: string) {
+    const response = await fetch(hub.origin + '/api/matches/demo/predictions', {
+      method: 'POST',
+      headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+      body: JSON.stringify({ innings: 1, over: 1, bucket: '0-5' }),
+      signal: AbortSignal.timeout(5000),
+      redirect: 'error',
+    })
+    await response.body?.cancel()
+    return response.status
+  }
+  let requests: Promise<number[]> | undefined
+  try {
+    await blocker.query('begin')
+    await blocker.query('lock table users in access exclusive mode')
+    const owner = (await blocker.query('select pg_backend_pid() as pid')).rows[0].pid
+    requests = Promise.all(tokens.map(submit))
+    // Three auth queries wait in PostgreSQL. The fourth waits for checkout.
+    await eventually(async () => {
+      const waiters = await c.pool.query(
+        'select 1 from pg_stat_activity where application_name=$1 and $2=any(pg_blocking_pids(pid))',
+        [c.schema + '_A', owner],
+      )
+      return waiters.rowCount === 3 && (await hub.status()).database.waiting >= 1
+    }, 1500)
+    await c.tick()
+    await received(c.fans, 1)
+    expect(completeSession(fan!, 0, 1)).toBe(true)
+    expect((await hub.status()).database.total).toBe(5)
+  } finally {
+    await blocker.query('rollback')
+    blocker.release()
+    await requests
+  }
+  expect(await requests).toEqual([409, 409, 409, 409])
+}, 15000)
+
+it('reconnects the dispatch pool after losing a blocked watermark read', async () => {
+  const hub = await c.worker('A')
+  const [fan] = await c.connect(hub.origin, 0)
+  const blocker = await c.pool.connect()
+  try {
+    await blocker.query('begin')
+    await blocker.query('lock table matches in access exclusive mode')
+    const owner = (await blocker.query('select pg_backend_pid() as pid')).rows[0].pid
+    // Only interrupt this fixture's worker while it waits on our table lock.
+    await eventually(async () => {
+      const result = await c.pool.query(
+        `select pg_terminate_backend(pid) as stopped from pg_stat_activity
+         where application_name=$1 and $2=any(pg_blocking_pids(pid))
+         and query like 'select "latest_seq" from "matches"%'`,
+        [c.schema + '_A', owner],
+      )
+      return result.rows[0]?.stopped === true
+    })
+    await eventually(async () => (await hub.status()).matches.demo!.readFailures > 0)
+    expect(fan!.cursor).toBe(0)
+  } finally {
+    await blocker.query('rollback')
+    blocker.release()
+  }
+  await c.tick(2)
+  await received(c.fans, 2)
+  expect(completeSession(fan!, 0, 2)).toBe(true)
+}, 15000)
+
 it('continues delivery while the ranking read is blocked and retries it after cancellation', async () => {
   const a = await c.worker('A')
   const [fan] = await c.connect(a.origin, 0)

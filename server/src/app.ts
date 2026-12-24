@@ -10,7 +10,7 @@ import type { HealthResponse } from '@krikbuzz/shared'
 import type { Storage } from './storage.js'
 
 export function createApp(
-  storage: Pick<Storage, 'check' | 'close'> & Partial<Pick<Storage, 'db' | 'transport'>>,
+  storage: Pick<Storage, 'check' | 'close'> & Partial<Pick<Storage, 'db' | 'live' | 'transport'>>,
   logging: boolean | Writable = true,
   key: Uint8Array = randomBytes(32),
   realtime?: RealtimeOptions,
@@ -66,7 +66,7 @@ export function createApp(
     registerAuth(app, db, key, reserve)
     registerMatches(app, db, key, transport?.cache)
     registerPredictions(app, db, key)
-    subscribed = registerRealtime(app, db, realtime, transport)
+    subscribed = registerRealtime(app, db, realtime, transport, storage.live)
   }
 
   app.get('/api/health', (): HealthResponse => ({ status: 'ok' }))

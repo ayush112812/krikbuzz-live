@@ -113,10 +113,12 @@ A hit requires the full ordered suffix through H, matching identifiers and valid
 
 | Process             | PostgreSQL slots including LISTEN | Redis connections |
 | ------------------- | --------------------------------: | ----------------: |
-| Each Fastify API    |      5, one listener while active |                 2 |
+| Each Fastify API    |      4 shared plus 1 for dispatch |                 2 |
 | Publisher           |                   3, one listener |                 1 |
 | Simulator           |                                 1 |                 0 |
 | Total with two APIs |                                14 |                 5 |
+
+The dispatch pool serves only live watermark and delivery reads. The other four slots handle requests, replay and rankings, with one occupied by LISTEN while viewing. This leaves three for concurrent HTTP work on an active hub. A burst can queue those requests without putting the next live delivery behind them. All active matches on that hub share the dispatch slot. Both pools use the same deadlines and drain at shutdown.
 
 Future workers need a separate connection budget. Redis has no offline queue, at most 128 outstanding commands per client, 500 ms connect and subscribe deadlines and 100–2,000 ms exponential reconnect delays. A missing reply closes the affected connection after 350 ms, or 120 ms for replay. Each fresh subscription triggers reconciliation. During a Redis outage, the writer continues and guests can follow the match. The publisher drains pending work after recovery.
 

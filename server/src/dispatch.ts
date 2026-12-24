@@ -7,7 +7,8 @@ import type { RealtimeOptions } from './realtime.js'
 import type { Subscription } from './subscription.js'
 
 export function dispatcher(
-  db: NodePgDatabase,
+  live: NodePgDatabase,
+  boardDb: NodePgDatabase,
   matchId: string,
   log: FastifyBaseLogger,
   { pollMs = 250, hooks }: RealtimeOptions,
@@ -35,7 +36,7 @@ export function dispatcher(
     readingBoard = true
     boardPending = false
     try {
-      const board = await readLeaderboard(db, matchId)
+      const board = await readLeaderboard(boardDb, matchId)
       if (!board || cursor === undefined || board.through > cursor) {
         boardPending = true
         return
@@ -76,12 +77,12 @@ export function dispatcher(
         pending = false
         const reconciling = !hinted
         hinted = false
-        const latest = await highWater(db, matchId)
+        const latest = await highWater(live, matchId)
         if (latest === undefined) throw new Error('Match unavailable')
         target = Math.max(latest, target)
         while (fans.size && cursor < target) {
           await hooks?.dispatch?.(cursor, target)
-          const batch = await readBallBatch(db, matchId, cursor, Math.min(target, cursor + 64))
+          const batch = await readBallBatch(live, matchId, cursor, Math.min(target, cursor + 64))
           // readBallBatch verifies the entire page before cursor advancement.
           for (const ball of batch) {
             const payload = JSON.stringify(ball)

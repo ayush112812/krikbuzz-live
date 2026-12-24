@@ -46,6 +46,7 @@ export function registerRealtime(
   db: Storage['db'],
   options: RealtimeOptions = {},
   transport?: Storage['transport'],
+  live: Storage['db'] = db,
 ) {
   const { hooks } = options
   const { log } = app
@@ -81,6 +82,9 @@ export function registerRealtime(
   app.addHook('onReady', async () => {
     await Promise.all([transport?.commands.start(), subscriber?.start()])
   })
+  const pools = [...new Set([db.$client, live.$client])]
+  const count = (key: 'totalCount' | 'idleCount' | 'waitingCount') =>
+    pools.reduce((sum, pool) => sum + pool[key], 0)
   const status = (): HubStatus => ({
     active: server.clients.size,
     slow,
@@ -90,9 +94,9 @@ export function registerRealtime(
     commands: transport?.commands.status(),
     cache: transport?.cache.status(),
     database: {
-      total: db.$client.totalCount,
-      idle: db.$client.idleCount,
-      waiting: db.$client.waitingCount,
+      total: count('totalCount'),
+      idle: count('idleCount'),
+      waiting: count('waitingCount'),
     },
     matches: Object.fromEntries([...matches].map(([id, match]) => [id, match.status()])),
   })
@@ -121,7 +125,7 @@ export function registerRealtime(
   }
 
   function join(socket: WebSocket, id: string, since: number) {
-    const match = matches.get(id) ?? dispatcher(db, id, log, options)
+    const match = matches.get(id) ?? dispatcher(live, db, id, log, options)
     matches.set(id, match)
     const fan = subscription(
       socket,
