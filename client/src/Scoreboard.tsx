@@ -1,5 +1,6 @@
 import type { LiveScore, PublicBall } from '@krikbuzz/shared'
 import { useEffect, useRef, useState } from 'react'
+import { Chat } from './Chat.js'
 import { Ground } from './Ground.js'
 import { useLiveMatch, type Match } from './live.js'
 import { Feed, Outcome } from './Feed.js'
@@ -147,8 +148,15 @@ function LastDelivery({ ball }: { ball: PublicBall }) {
 }
 
 export function Scoreboard(account: AccountActions) {
-  const { match, phase, retry, announcement, board, connection } = useLiveMatch()
-  const [predicting, setPredicting] = useState(false)
+  const { match, phase, retry, announcement, board, connection, chat, chatThrough } = useLiveMatch()
+  const [view, setView] = useState<'Live' | 'Predict' | 'Chat'>('Live')
+  const predicting = view === 'Predict'
+  const chatting = view === 'Chat'
+  const [seen, setSeen] = useState<number | null>(null)
+  const newest = Math.max(chatThrough, chat.at(-1)?.position ?? 0)
+  useEffect(() => {
+    if (chatting) setSeen(newest)
+  }, [chatting, newest])
   const live = phase === 'Live'
   const summary = useRef<HTMLDivElement>(null)
   const [compact, setCompact] = useState(false)
@@ -182,7 +190,7 @@ export function Scoreboard(account: AccountActions) {
     )
   const { score, previous, finalBall } = match
   return (
-    <main className="page tabular-nums">
+    <main className={chatting ? 'page tabular-nums chatting' : 'page tabular-nums'}>
       <p className="sr-only" aria-live="polite" aria-atomic="true">
         {announcement}
       </p>
@@ -220,11 +228,17 @@ export function Scoreboard(account: AccountActions) {
         </div>
       )}
       <nav className="match-nav" aria-label="Match views">
-        <button aria-pressed={!predicting} onClick={() => setPredicting(false)}>
+        <button aria-pressed={view === 'Live'} onClick={() => setView('Live')}>
           Live
         </button>
-        <button aria-pressed={predicting} onClick={() => setPredicting(true)}>
+        <button aria-pressed={predicting} onClick={() => setView('Predict')}>
           Predict
+        </button>
+        <button aria-pressed={chatting} onClick={() => setView('Chat')}>
+          Chat
+          {!chatting && newest > (seen ?? 0) && (
+            <span aria-label="New messages" className="chat-dot" role="img" />
+          )}
         </button>
       </nav>
       <div className={predicting ? 'match-body predicting' : 'match-body'}>
@@ -243,6 +257,18 @@ export function Scoreboard(account: AccountActions) {
           )}
         </div>
         <Feed match={match} />
+        {(chatting || seen !== null) && (
+          <Chat
+            {...account}
+            active={chatting}
+            connection={connection}
+            connected={live || phase === 'Waiting'}
+            gameId={score.gameId}
+            events={chat}
+            through={chatThrough}
+          />
+        )}
+
         {predicting && (
           <Predict
             key={score.gameId + '-' + (account.session?.user.id ?? 'guest')}

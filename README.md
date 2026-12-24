@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Chat, AI features, offline reload and the hosted demo are pending.
+The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Guests can read fan chat. Sending requires a signed-in account and a configured moderator. Live moderation quality, commentary, Ask the Match, offline reload and the hosted demo remain unverified or pending.
 
 ## Run locally
 
@@ -64,6 +64,16 @@ Extras count. An exact range earns 10 points, a neighboring range earns 3 and th
 
 `GET /api/matches/demo/leaderboard` returns 200 with the game ID, delivery watermark and ranked fans. Ties share a rank. A valid Bearer token adds only your last four picks from the current and preceding game. Refresh after reconnecting or a conflict. Invalid input returns 400, missing required or invalid credentials 401, an unknown match 404, duplicate or closed picks 409 and unavailable storage 503.
 
+## Fan chat
+
+Open **Chat** to read recent messages alongside the score. Scroll up to pause the conversation and choose **New messages** to catch up. Messages stay with the match across games. A message from a previous game carries its game number.
+
+`GET /api/matches/:id/chat` returns the most recent 40 messages in ascending order. Pass `?since=<position>` to read up to 40 subsequent messages and follow `hasMore`. Use the last chat position independently of the ball sequence. Each message includes `id`, `position`, `matchId`, `gameId`, `userId`, `displayName`, `text` and `createdAt`.
+
+Send `{"text":"What a shot!"}` to `POST /api/matches/:id/chat` with Bearer authentication. The server trims the text and accepts one line of up to 280 Unicode code points in a JSON body of at most 2,048 bytes. Extra fields, blank messages and invalid text return 400. Oversized bodies return 413. Missing or invalid credentials return 401 and unknown matches return 404. A committed message returns 201. A moderation block returns 422. Each account gets five attempts per rolling ten seconds across the APIs, including blocked and failed reviews. A sixth returns 429 with `Retry-After` in seconds. Unavailable moderation, storage or rate limiting returns 503. If a send loses its response, check recent chat before resending.
+
+Chat starts read-only. To enable paid moderation when authorized, set `CHAT_MODERATION_PROVIDER=groq` and supply `GROQ_API_KEY` privately in the ignored root `.env` before starting the APIs. `CHAT_MODERATION_MODEL` defaults to `openai/gpt-oss-20b`. Choose a model that supports strict JSON Schema and the adapter's reasoning settings. These settings are independent of other AI features. Only submitted text and the fixed review instructions go to Groq. See [verification](TESTING.md) for the optional provider check.
+
 ## Reconnect check
 
 Connect to `ws://127.0.0.1:3000/ws?matchId=demo&since=<latestSeq>` using the snapshot cursor. Each JSON ball includes `type`, `seq` and the delivery score. New balls also include `after` with the next active players. The browser checks older replays against a fresh scorecard. The server sends a `ready` marker after replay. Resume from your last applied ball if disconnected. To check the running demo, use the following command.
@@ -80,6 +90,6 @@ For the two-process checks, run `npm.cmd run test:integration` with the test con
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 
-Codex implemented the workspace, storage, authentication, mobile scoreboard, cricket engine, simulator, APIs, WebSockets, Redis publisher, prediction and leaderboard views, tests and CI. Codex checked strike rotation against a hand-scored over and compared resumed play with uninterrupted scoring. Tests for corrupted cached scores led to checking immutable facts against PostgreSQL. Prediction races use actual PostgreSQL lock waiters to verify both possible orderings.
+Codex implemented the workspace, storage, authentication, mobile scoreboard, cricket engine, simulator, APIs, WebSockets, Redis publisher, prediction and leaderboard views, moderated chat, tests and CI. Codex checked strike rotation against a hand-scored over and compared resumed play with uninterrupted scoring. Tests for corrupted cached scores led to checking immutable facts against PostgreSQL. Prediction races use actual PostgreSQL lock waiters to verify both possible orderings.
 
-Codex traced delivery delays during prediction bursts and reproduced a stale leaderboard response that could erase an accepted pick. The regression test holds the response until after confirmation and checks that the pick stays locked.
+Codex traced delivery delays during prediction bursts and reproduced a stale leaderboard response that could erase an accepted pick. The regression test holds the response until after confirmation and checks that the pick stays locked. Chat tests use injected decisions and delayed responses. Live Groq classification still needs verification.

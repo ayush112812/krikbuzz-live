@@ -1,6 +1,9 @@
 import { useEffect, useState } from 'react'
 import { createStore, useStore } from 'zustand'
 import {
+  chatEvent,
+  chatSync,
+  type ChatMessage,
   liveScoreFromSnapshot,
   leaderboardEvent,
   type LeaderboardEvent,
@@ -37,6 +40,8 @@ type State = {
   match: Match | null
   retry: () => void
   announcement: string
+  chat: ChatMessage[]
+  chatThrough: number
   board: LeaderboardEvent | null
   connection: number
 }
@@ -96,6 +101,8 @@ function matchStore() {
     match: null,
     retry: () => {},
     announcement: '',
+    chat: [],
+    chatThrough: 0,
     board: null,
     connection: 0,
   }))
@@ -232,6 +239,21 @@ function follow(store: ReturnType<typeof matchStore>) {
           const message = JSON.parse(event.data)
           const match = store.getState().match!
           const timeline = pending ?? match
+          if (message.type === 'chat') {
+            const item = chatEvent.safeParse(message)
+            if (ready && item.success && item.data.matchId === 'demo') {
+              const current = store.getState().chat
+              if (item.data.position > (current.at(-1)?.position ?? 0))
+                store.setState({ chat: [...current.slice(-79), item.data] })
+            }
+            return
+          }
+          if (message.type === 'chat_sync') {
+            const marker = chatSync.safeParse(message)
+            if (ready && marker.success && marker.data.matchId === 'demo')
+              store.setState((s) => ({ chatThrough: Math.max(s.chatThrough, marker.data.through) }))
+            return
+          }
           if (message.type === 'leaderboard') {
             const parsed = leaderboardEvent.safeParse(message)
             if (

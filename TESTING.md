@@ -281,6 +281,10 @@ Across the additional integration runs the highest catch-up time was 57.34 ms. O
 
 ## Live browser checks
 
+The four chat flows passed in Edge as part of 39 browser cases. They cover guest history, keyboard signup and sending, both orders of acknowledgement and socket receipt, delayed history, duplicate frames, blocked messages, cooldown, service failures, session expiry, literal HTML-like text and offline catch-up while preserving a draft. Scrolling up holds the visible list until the reader returns to the latest messages. Local screenshots cover guest and signed-in states, moderation feedback with the draft masked and conversation at 320, 360, 390, 768 and 1,366 px. A 390 × 460 viewport checks the score and input together with reduced vertical space. Physical phone keyboards remain unverified.
+
+A 281-emoji paste originally hit the browser's UTF-16 limit at 280 emojis, silently leaving a sendable draft. The input now allows enough room for the code-point counter to show the error and disable sending. An initial outage fixture also intercepted a shared JavaScript module. Restricting it to the chat endpoint isolated the intended error.
+
 The prediction cases exercise keyboard selection, a held submission and a second click, a real duplicate, a rejected session, offline settlement, over 20 and the next innings. A signed-in fan sees the result, earned points and rank. A guest receives the same standings from the socket without a second HTTP read after a successful refresh. The layout test saves ignored screenshots at 320, 360, 390, 768 and 1,366 px using real picks in an isolated game.
 
 The first Edge run timed out waiting for the retry button. Strict Mode had started a second leaderboard request that bypassed the simulated 503. Deferring startup until after the first cleanup fixed it. All five prediction cases passed with an explicit check for exactly one request before retry.

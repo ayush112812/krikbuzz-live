@@ -4,6 +4,7 @@ import { matchTransaction } from '../server/src/transaction.js'
 import { createApp } from '../server/src/app.js'
 import { advanceMatch, intervalMs } from '../server/src/writer.js'
 import { fixture, testStorage } from './fixture.js'
+import { fixtureModerator } from './moderation/fixture.js'
 import { isolatedMatch } from './match-fixture.js'
 
 // The browser runs through the real Vite proxy. Only the test process controls delivery timing.
@@ -16,7 +17,13 @@ export const test = base.extend<{
     async ({ baseURL, seed }, use) => {
       if (!baseURL || new URL(baseURL).hostname !== '127.0.0.1') throw new Error('Loopback only')
       const match = await isolatedMatch(seed)
-      const app = createApp(await testStorage(match.schema), false)
+      const app = createApp(
+        await testStorage(match.schema),
+        false,
+        undefined,
+        undefined,
+        fixtureModerator(),
+      )
       try {
         await app.listen({ host: '127.0.0.1', port: fixture.port })
         let clock = Date.now()
