@@ -53,8 +53,13 @@ export async function outage() {
   const c = await cluster('redis://127.0.0.1:' + addressPort)
   try {
     await start()
-    const [a, b, p] = await Promise.all([c.worker('A'), c.worker('B'), c.worker('publisher')])
+    const [a, b, p] = await Promise.all([
+      c.worker('A', { chat: true }),
+      c.worker('B', { chat: true }),
+      c.worker('publisher'),
+    ])
     const hubs = [a, b]
+    const [token] = await c.players(1)
     const auth = async (url: string) =>
       (
         await fetch(url + '/api/auth/login', {
@@ -93,6 +98,15 @@ export async function outage() {
     assert.equal(pending.published, 1)
     for (const hub of hubs) {
       assert.equal(await auth(hub.origin), 503)
+      const chat = await fetch(hub.origin + '/api/matches/demo/chat', {
+        method: 'POST',
+        headers: { authorization: 'Bearer ' + token, 'content-type': 'application/json' },
+        body: JSON.stringify({ text: 'Great shot!' }),
+        signal: AbortSignal.timeout(2000),
+      })
+      assert.equal(chat.status, 503)
+      assert.equal((await hub.status()).moderation?.started, 0)
+      assert.equal((await c.pool.query('select id from chat_messages')).rowCount, 0)
       assert.equal(await (await fetch(hub.origin + '/api/health')).text(), '{"status":"ok"}')
       assert.equal((await fetch(hub.origin + '/api/ready')).status, 503)
       const response = await fetch(hub.origin + '/api/matches/demo/balls?since=1')

@@ -12,6 +12,7 @@ npm.cmd run build
 docker compose --profile test config --quiet
 docker compose --profile test up -d --wait postgres-test redis-test
 npm.cmd run test:integration
+npm.cmd run test:chat
 npm.cmd run test:persistence
 npm.cmd run test:timing
 npm.cmd run test:mixed
@@ -32,6 +33,25 @@ Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. T
 (Invoke-WebRequest http://127.0.0.1:3000/api/health).Content
 (Invoke-WebRequest http://127.0.0.1:5173/api/ready).Content
 ```
+
+## Moderation checks
+
+`test:chat` selects moderation and chat cases already included in the unit and integration suites. They use injected decisions, synthetic HTTP responses and isolated local storage. The distributed outage phase checks that neither hub requests moderation when Redis is unavailable. Browser tests exercise the real API through the local Vite proxy. These tests measure integration behavior. They cannot establish model quality, account access, quotas or provider latency.
+
+The optional live check requires separate authorization for up to four inference requests. Keep `GROQ_API_KEY` in the ignored root `.env` and set `CHAT_MODERATION_PROVIDER=groq` and `CHAT_MODERATION_MODEL=openai/gpt-oss-20b` there. From the project root in PowerShell, only after approval, run
+
+```powershell
+$env:CHAT_SMOKE_OPT_IN = 'yes'
+try {
+  npm.cmd run smoke:moderation
+} finally {
+  Remove-Item Env:CHAT_SMOKE_OPT_IN
+}
+```
+
+The command checks English cricket vocabulary, Hindi, Hinglish and a targeted threat. It stops on a provider failure, never retries and exits nonzero on a mismatch. It runs separately from startup, installation, tests and hosted CI. No live result is claimed.
+
+The focused chat run passed six unit and eight integration cases. It exposed an omitted history cursor defaulting to zero, which selected the oldest 40 messages. The regression checks that omission returns positions 6–45 while explicit zero returns 1–40, including a low identity committed after a larger one. Concurrent sends on two hubs yielded five successes and one 429, with only five reviews. A second user spent an independent window on five blocked reviews. The first user could send again after ten seconds.
 
 ## Evidence
 

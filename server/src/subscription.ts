@@ -18,6 +18,8 @@ export function subscription(
   let lastSent = since
   let target = since
   let buffering = true
+  let refreshChat = 0
+  let refreshBoard: string | undefined
   const open = () => socket.readyState === WebSocket.OPEN
 
   function send(payload: string) {
@@ -86,9 +88,33 @@ export function subscription(
     // Rejoining clients read a fresh board after ready. Keep room for deliveries.
     if (buffering || through > lastSent || !open()) return
     const frame = Buffer.byteLength(payload) <= maxBytes / 2 ? payload : refresh
-    send(socket.bufferedAmount + Buffer.byteLength(frame) <= maxBytes ? frame : refresh)
+    if (socket.bufferedAmount + Buffer.byteLength(frame) > maxBytes / 2) {
+      refreshBoard = refresh
+    } else {
+      refreshBoard = undefined
+      send(frame)
+    }
   }
-  return { offer, replay, failed, leaderboard }
+  // Leave at least half the socket budget for balls. Under congestion,
+  // remember only the latest refresh markers and let HTTP fill in the gap.
+  function chat(position: number, frame: string) {
+    if (buffering || !open()) return
+    if (refreshChat || socket.bufferedAmount + Buffer.byteLength(frame) > maxBytes / 4)
+      refreshChat = position
+    else send(frame)
+  }
+  function flush() {
+    if (buffering || !open() || socket.bufferedAmount > maxBytes / 4) return
+    if (refreshBoard) {
+      send(refreshBoard)
+      refreshBoard = undefined
+    }
+    if (refreshChat) {
+      send(JSON.stringify({ type: 'chat_sync', matchId, through: refreshChat }))
+      refreshChat = 0
+    }
+  }
+  return { offer, replay, failed, leaderboard, chat, flush }
 }
 
 export type Subscription = ReturnType<typeof subscription>

@@ -3,6 +3,7 @@ import type { FastifyBaseLogger } from 'fastify'
 import { databaseTimeout } from './transaction.js'
 import { highWater, readBallBatch } from './replay.js'
 import { readLeaderboard } from './predictions.js'
+import { chatRoom } from './chat-room.js'
 import type { RealtimeOptions } from './realtime.js'
 import type { Subscription } from './subscription.js'
 
@@ -11,9 +12,10 @@ export function dispatcher(
   boardDb: NodePgDatabase,
   matchId: string,
   log: FastifyBaseLogger,
-  { pollMs = 250, hooks }: RealtimeOptions,
+  { pollMs = 250, chatPollMs, hooks }: RealtimeOptions,
 ) {
   const fans = new Set<Subscription>()
+  const chat = chatRoom(boardDb, matchId, fans, chatPollMs)
   let cursor: number | undefined
   let target = 0
   let pending = false
@@ -67,6 +69,7 @@ export function dispatcher(
       dispatched: cursor,
       lag: target - (cursor ?? target),
       fans: fans.size,
+      chat: chat.status(),
     }
   }
 
@@ -130,5 +133,15 @@ export function dispatcher(
     return Math.max(through, cursor)
   }
 
-  return { fans, wake, captured, status, stop: () => clearInterval(timer) }
+  return {
+    fans,
+    chat,
+    wake,
+    captured,
+    status,
+    stop: () => {
+      clearInterval(timer)
+      chat.stop()
+    },
+  }
 }

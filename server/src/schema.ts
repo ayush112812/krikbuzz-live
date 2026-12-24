@@ -10,6 +10,7 @@ import {
   primaryKey,
   text,
   timestamp,
+  uniqueIndex,
   uuid,
 } from 'drizzle-orm/pg-core'
 
@@ -218,11 +219,18 @@ export const predictions = pgTable(
   ],
 )
 
+export const chatHeads = pgTable('chat_heads', {
+  matchId: text('match_id').primaryKey(),
+  latest: integer().notNull(),
+})
+
 export const chatMessages = pgTable(
   'chat_messages',
   {
     ...gameKey(),
     id: integer().primaryKey().generatedAlwaysAsIdentity(),
+    // Assigned by the insert trigger, in commit order within this match.
+    position: integer().notNull().default(0),
     userId: uuid('user_id')
       .notNull()
       .references(() => users.id),
@@ -233,6 +241,7 @@ export const chatMessages = pgTable(
   (t) => [
     foreignKey({ columns: [t.matchId, t.gameId], foreignColumns: [games.matchId, games.gameId] }),
     index('chat_history').on(t.matchId, t.id),
+    uniqueIndex('chat_order').on(t.matchId, t.position),
   ],
 )
 

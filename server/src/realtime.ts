@@ -1,10 +1,13 @@
 import type { FastifyInstance } from 'fastify'
+import { eq } from 'drizzle-orm'
+import { chatHeads, matches as matchRows } from './schema.js'
+import { chatChannel } from './chat.js'
 import type { PoolClient } from 'pg'
 import { WebSocket, WebSocketServer } from 'ws'
 import { channel, hint, redisLink } from './redis.js'
 import { dispatcher } from './dispatch.js'
 import { listenForBalls } from './listener.js'
-import { cursor, highWater } from './replay.js'
+import { cursor } from './replay.js'
 import type { Storage } from './storage.js'
 import { subscription } from './subscription.js'
 
@@ -13,6 +16,7 @@ export type RealtimeOptions = {
   postgresHints?: boolean
   authWindowMs?: number
   pollMs?: number
+  chatPollMs?: number
   heartbeatMs?: number
   maxBufferedBytes?: number
   // Internal synchronization points for network tests, never controlled by a request.
@@ -20,6 +24,8 @@ export type RealtimeOptions = {
     registered?: (socket: WebSocket) => Promise<void>
     captured?: (through: number) => Promise<void>
     redisHint?: (seq: number) => boolean
+    chatPublish?: () => boolean
+    chatHint?: () => boolean
     status?: (read: () => HubStatus) => void
     listener?: (client: PoolClient) => void
     hint?: (seq: number) => boolean
@@ -77,7 +83,13 @@ export function registerRealtime(
           if (++malformed === 1) log.warn('Invalid Redis delivery notification')
         }
       })
-      for (const match of matches.values()) match.wake()
+      await client.subscribe(chatChannel(transport.namespace), (id) => {
+        if (id.length <= 64 && hooks?.chatHint?.() !== false) matches.get(id)?.chat.wake()
+      })
+      for (const match of matches.values()) {
+        match.wake()
+        match.chat.wake()
+      }
     })
   app.addHook('onReady', async () => {
     await Promise.all([transport?.commands.start(), subscriber?.start()])
@@ -160,11 +172,17 @@ export function registerRealtime(
     async function begin() {
       await hooks?.registered?.(socket)
       if (socket.readyState !== WebSocket.OPEN) return
-      const through = await highWater(db, id)
+      const [snapshot] = await db
+        .select({ through: matchRows.latestSeq, chat: chatHeads.latest })
+        .from(matchRows)
+        .leftJoin(chatHeads, eq(chatHeads.matchId, matchRows.id))
+        .where(eq(matchRows.id, id))
       if (socket.readyState !== WebSocket.OPEN) return
-      if (through === undefined) return socket.close(4404, 'Match not found')
+      if (!snapshot) return socket.close(4404, 'Match not found')
+      const { through, chat } = snapshot
       if (since > through) return socket.close(4409, 'Refresh match snapshot')
       const end = match.captured(through)
+      match.chat.start(chat ?? 0)
       startListener()
       await hooks?.captured?.(through)
       await fan.replay(end)

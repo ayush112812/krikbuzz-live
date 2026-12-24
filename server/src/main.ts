@@ -1,12 +1,22 @@
 import { createApp } from './app.js'
 import { readConfig } from './config.js'
 import { createStorage } from './storage.js'
+import { configuredGroq } from './groq.js'
+import { moderation } from './moderation.js'
 
 async function start() {
   const config = readConfig(process.env)
-  const app = createApp(createStorage(config), true, config.signingKey, {
-    instance: config.instance,
-  })
+  const classify = configuredGroq(process.env)
+  if (!classify) console.warn('Chat moderation is not configured. Chat is read-only.')
+  const app = createApp(
+    createStorage(config),
+    true,
+    config.signingKey,
+    {
+      instance: config.instance,
+    },
+    classify && moderation(classify),
+  )
   try {
     await app.listen({ host: '127.0.0.1', port: config.port })
   } catch (error) {

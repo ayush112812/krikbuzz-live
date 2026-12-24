@@ -20,13 +20,20 @@ type Options = {
   authWindowMs?: number
   drop?: number[]
   failRead?: boolean
+  chat?: boolean
+  dropChat?: boolean
+  failChatPublish?: boolean
   slow?: boolean
   crash?: 'before' | 'after'
 }
 type Role = 'A' | 'B' | 'publisher'
 export type Setup = Options & { role: Role; schema: string; key: string; redisUrl: string }
 type PublisherStatus = ReturnType<ReturnType<typeof startPublisher>['status']>
-type WorkerStatus = HubStatus & { clock: number; metrics?: Metrics }
+type WorkerStatus = HubStatus & {
+  clock: number
+  metrics?: Metrics
+  moderation?: ReturnType<import('../../server/src/moderation.js').Moderator['status']>
+}
 
 export async function eventually(test: () => Promise<boolean>, timeout = 8000) {
   const deadline = performance.now() + timeout

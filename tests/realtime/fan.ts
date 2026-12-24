@@ -1,4 +1,7 @@
 import {
+  chatEvent,
+  chatSync,
+  type ChatMessage,
   leaderboardEvent,
   publicBall,
   socketReady,
@@ -11,6 +14,8 @@ import WebSocket from 'ws'
 type Receipt = { ball: PublicBall; at: number; replay: boolean }
 
 export class Fan {
+  chat: { message: ChatMessage; at: number }[] = []
+  chatSync = 0
   boards: LeaderboardEvent[] = []
   receipts: Receipt[] = []
   cursors: number[] = []
@@ -57,6 +62,16 @@ export class Fan {
           const { through, matchId } = socketReady.parse(message)
           if (this.ready || through !== this.cursor || matchId !== 'demo') this.errors++
           this.ready = { through, duration: at - started }
+          return
+        }
+        if (message.type === 'chat') {
+          const { type, ...item } = chatEvent.parse(message)
+          if (type !== 'chat' || !this.ready || item.matchId !== 'demo') this.errors++
+          this.chat.push({ message: item, at })
+          return
+        }
+        if (message.type === 'chat_sync') {
+          this.chatSync = chatSync.parse(message).through
           return
         }
         if (message.type === 'leaderboard') {

@@ -29,6 +29,13 @@
       "when": 1798102901032,
       "tag": "0003_publication_boundary",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "7",
+      "when": 1798121621563,
+      "tag": "0004_chat_order",
+      "breakpoints": true
     }
   ]
 }

@@ -3,6 +3,8 @@ import { randomBytes } from 'node:crypto'
 import type { Writable } from 'node:stream'
 import { slidingWindow } from './limit.js'
 import { registerAuth } from './auth.js'
+import { registerChat } from './chat.js'
+import type { Moderator } from './moderation.js'
 import { registerMatches } from './matches.js'
 import { registerPredictions } from './predictions.js'
 import { registerRealtime, type RealtimeOptions } from './realtime.js'
@@ -14,6 +16,7 @@ export function createApp(
   logging: boolean | Writable = true,
   key: Uint8Array = randomBytes(32),
   realtime?: RealtimeOptions,
+  moderator?: Moderator,
 ) {
   const app = Fastify({
     trustProxy: false,
@@ -63,7 +66,8 @@ export function createApp(
         20,
         realtime?.authWindowMs ?? 60000,
       )
-    registerAuth(app, db, key, reserve)
+    registerAuth(app, db, key, reserve && (async (ip) => (await reserve(ip)) === 0))
+    registerChat(app, db, key, transport, moderator, realtime?.hooks?.chatPublish)
     registerMatches(app, db, key, transport?.cache)
     registerPredictions(app, db, key)
     subscribed = registerRealtime(app, db, realtime, transport, storage.live)

@@ -5,6 +5,7 @@ import { startPublisher } from '../../server/src/publisher.js'
 import type { HubStatus } from '../../server/src/realtime.js'
 import { openPool } from '../../server/src/storage.js'
 import { fixture, testStorage, verifyDatabase } from '../fixture.js'
+import { fixtureModerator } from '../moderation/fixture.js'
 import type { Setup } from './cluster.js'
 import { clock, observePool } from './probes.js'
 
@@ -40,34 +41,46 @@ async function launch(options: Setup) {
   let slow: Socket | undefined
   let corked = false
   let fail = options.failRead
-  const app = createApp(storage, false, Buffer.from(key, 'hex'), {
-    instance: role,
-    postgresHints: options.postgresHints ?? true,
-    pollMs: options.pollMs ?? 250,
-    authWindowMs: options.authWindowMs ?? 60000,
-    maxBufferedBytes: options.slow ? 8192 : 512 * 1024,
-    hooks: {
-      status: (read) => {
-        status = read
-      },
-      hint: (seq) => {
-        metrics?.hint(seq)
-        return true
-      },
-      redisHint: (seq) => {
-        metrics?.redis(seq)
-        return !options.drop?.includes(seq)
-      },
-      dispatched: (seq) => metrics?.dispatched(seq),
-      async dispatch(since) {
-        metrics?.dispatch(since + 1)
-        if (fail) {
-          fail = false
-          throw new Error('Interrupted history read')
-        }
+  const moderator = options.chat ? fixtureModerator() : undefined
+  const app = createApp(
+    storage,
+    false,
+    Buffer.from(key, 'hex'),
+    {
+      instance: role,
+      postgresHints: options.postgresHints ?? true,
+      pollMs: options.pollMs ?? 250,
+      authWindowMs: options.authWindowMs ?? 60000,
+      maxBufferedBytes: options.slow ? 8192 : 512 * 1024,
+      hooks: {
+        chatHint: () => !options.dropChat,
+        chatPublish: () => {
+          if (options.failChatPublish) throw new Error('Interrupted chat publish')
+          return true
+        },
+        status: (read) => {
+          status = read
+        },
+        hint: (seq) => {
+          metrics?.hint(seq)
+          return true
+        },
+        redisHint: (seq) => {
+          metrics?.redis(seq)
+          return !options.drop?.includes(seq)
+        },
+        dispatched: (seq) => metrics?.dispatched(seq),
+        async dispatch(since) {
+          metrics?.dispatch(since + 1)
+          if (fail) {
+            fail = false
+            throw new Error('Interrupted history read')
+          }
+        },
       },
     },
-  })
+    moderator,
+  )
   if (options.slow)
     app.server.once('connection', (socket) => {
       slow = socket
@@ -83,6 +96,7 @@ async function launch(options: Setup) {
       if (command === 'start') metrics ??= observePool(storage.db.$client, storage.live.$client)
       process.send!({
         ...status(),
+        moderation: moderator?.status(),
         clock: clock(),
         metrics: command === 'report' ? metrics?.report() : undefined,
       })
