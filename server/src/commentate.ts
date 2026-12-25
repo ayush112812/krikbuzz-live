@@ -1,3 +1,4 @@
+import { activate } from './recovery.js'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { recentBalls } from './cache.js'
 import { commentaryStatus, configuredWorker, runOne, runWorker } from './commentary.js'
@@ -24,9 +25,20 @@ async function main() {
   try {
     if (!settings) return console.info(JSON.stringify(await commentaryStatus(db)))
     const cache = recentBalls(commands, config.namespace)
+    if (process.env.AI_PROFILE === 'continuous') {
+      if (!single && settings.concurrency < 2) throw new Error('Reserve one live lane')
+      settings.afterSeq = await activate(db, 'commentary')
+    }
     await commands.start()
     if (single) {
-      const result = await runOne(db, settings, stop.signal, cache, Number(args[1]))
+      const result = await runOne(
+        db,
+        settings,
+        stop.signal,
+        cache,
+        Number(args[1]),
+        settings.afterSeq !== undefined,
+      )
       console.info(JSON.stringify(result))
       if (result.kind !== 'ready') process.exitCode = 1
     } else await runWorker(db, settings, stop.signal, cache)

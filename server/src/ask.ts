@@ -2,6 +2,7 @@ import { askRequest, askResponse } from '@krikbuzz/shared'
 import { and, eq, gte, lte } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import type { FastifyInstance } from 'fastify'
+import { activation } from './activation.js'
 import { requireUser } from './auth.js'
 import { restoreMatch } from './checkpoint.js'
 import { selectedGroq } from './groq.js'
@@ -26,16 +27,17 @@ import { answer, fact, type Fact, type Snapshot } from './ask-stats.js'
 export function askSettings(provider: Provider, env: NodeJS.ProcessEnv = {}) {
   return {
     provider,
-    budget: limits(env, provider.model),
+    budget: limits(env, provider.model, provider.name),
     timeoutMs: setting(env, 'ASK_TIMEOUT_MS', 5000, 10000),
     maxTokens: setting(env, 'ASK_MAX_TOKENS', 512, 1024),
   }
 }
 type Settings = ReturnType<typeof askSettings>
 export function configuredAsk(env: NodeJS.ProcessEnv) {
-  if (env.NODE_ENV === 'production' || env.ASK_PROVIDER !== 'groq') return
+  if ((env.NODE_ENV === 'production' && !activation(env)) || env.ASK_PROVIDER !== 'groq') return
   const provider = selectedGroq(env, env.ASK_MODEL?.trim() || 'openai/gpt-oss-120b')
   if (provider) return askSettings(provider, env)
+  if (env.NODE_ENV === 'production') throw new Error('Invalid Ask configuration')
 }
 
 // A single statement sees one committed version of the checkpoint and its game.
@@ -124,6 +126,10 @@ export function registerAsk(
 ) {
   const limit =
     transport && slidingWindow(transport.commands, transport.namespace, key, 'ask', 5, 60000)
+  const network =
+    transport &&
+    settings?.budget.features &&
+    slidingWindow(transport.commands, transport.namespace, key, 'ask-network', 30, 60000)
   const auth = requireUser(db, key)
   const stopping = new AbortController()
   app.addHook('preClose', async () => stopping.abort())
@@ -153,7 +159,10 @@ export function registerAsk(
       const caller = AbortSignal.any([stopping.signal, disconnected.signal])
       try {
         if (!limit) throw new Error('Limiter unavailable')
-        const wait = await limit(req.ip)
+        const wait =
+          network && req.user
+            ? (await limit('user:' + req.user.id)) || (await network(req.ip))
+            : await limit(req.ip)
         if (wait)
           return reply
             .header('Retry-After', wait)

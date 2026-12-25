@@ -10,7 +10,9 @@ export function commentaryStore() {
     const parsed = commentaryEvent.safeParse(raw)
     if (!parsed.success || parsed.data.matchId !== 'demo') return
     const item = parsed.data
-    if (lines.getState().has(item.seq)) return
+    const previous = lines.getState().get(item.seq)
+    if (previous && (previous.commentaryStatus === 'ready' || item.commentaryStatus !== 'ready'))
+      return
     const next = new Map(lines.getState())
     next.set(item.seq, item)
     if (next.size > 96) {
@@ -31,7 +33,9 @@ export function commentaryStore() {
     }
   }
   async function reconcile(signal: AbortSignal) {
-    const seqs = Array.from(visible.keys()).filter((n) => !lines.getState().has(n))
+    const seqs = Array.from(visible.keys()).filter(
+      (n) => lines.getState().get(n)?.commentaryStatus !== 'ready',
+    )
     if (!seqs.length) return
     try {
       const response = await fetch('/api/matches/demo/commentary?seqs=' + seqs.join(','), {

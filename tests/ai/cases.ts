@@ -1,4 +1,5 @@
-import { publicBall, type PublicBall } from '@krikbuzz/shared'
+import { activeScore } from '../../server/src/public-score.js'
+import { liveScoreFromSnapshot, publicBall, type PublicBall } from '@krikbuzz/shared'
 import { playDelivery, startGame } from '../../server/src/cricket/game.js'
 import type { Outcome } from '../../server/src/cricket/delivery.js'
 import { dot, six } from '../ask/game.js'
@@ -48,6 +49,7 @@ export function commentaryCases() {
         overEnded,
         inningsEnded,
         gameEnded: !!state.result,
+        ...(!state.result && { after: liveScoreFromSnapshot(activeScore(state, 'live')) }),
         result: state.result ? 'Hills won by 10 wickets' : null,
         overs: delivery.score.overs,
         createdAt: new Date(0).toISOString(),

@@ -1,3 +1,4 @@
+import { serverKey } from './activation.js'
 import { z } from 'zod'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { decision, policy, type Classify } from './moderation.js'
@@ -52,10 +53,12 @@ function cooldown(response: Response) {
     if (h.get('x-ratelimit-remaining-' + unit) === '0')
       wait = Math.max(wait, 60000, reset(h.get('x-ratelimit-reset-' + unit)))
   }
-  return Math.min(wait, 7 * 86400000)
+  // An unusably long provider delay requires review. Never shorten it and retry early.
+  if (wait > 365 * 86400000) throw new ProviderError('configuration')
+  return Math.ceil(wait)
 }
 
-async function readResponse(response: Response, signal: AbortSignal, model: string) {
+export async function readResponse(response: Response, signal: AbortSignal, model: string) {
   const { status, body } = response
   const waitMs = cooldown(response)
   if (!response.ok || !body || Number(response.headers.get('content-length')) > maxBytes) {
@@ -80,7 +83,7 @@ async function readResponse(response: Response, signal: AbortSignal, model: stri
       const { done, value } = await reader.read()
       if (done) break
       bytes += value.byteLength
-      if (bytes > maxBytes) throw new ProviderError('invalid')
+      if (bytes > maxBytes) throw new ProviderError('invalid', waitMs)
       text += decoder.decode(value, { stream: true })
     }
     const raw: unknown = JSON.parse(text + decoder.decode())
@@ -167,7 +170,7 @@ export function groqProvider(apiKey: string, model: string, send: typeof fetch =
 }
 
 export function selectedGroq(env: NodeJS.ProcessEnv, model: string | undefined) {
-  const key = env.GROQ_API_KEY?.trim()
+  const key = serverKey(env, 'GROQ_API_KEY')
   if (key && model && models.includes(model)) return groqProvider(key, model)
 }
 
@@ -193,7 +196,7 @@ export function meteredModeration(
   provider: Provider,
   env: NodeJS.ProcessEnv,
 ): Classify {
-  const budget = limits(env, provider.model)
+  const budget = limits(env, provider.model, provider.name)
   return async (text, signal) => {
     signal.throwIfAborted()
     const call = prepare(provider, moderationPrompt(text))
@@ -211,4 +214,5 @@ export function configuredGroq(env: NodeJS.ProcessEnv, db?: NodePgDatabase) {
   if (env.CHAT_MODERATION_PROVIDER !== 'groq' || !db) return
   const provider = selectedGroq(env, env.CHAT_MODERATION_MODEL?.trim() || 'openai/gpt-oss-20b')
   if (provider) return meteredModeration(db, provider, env)
+  if (env.NODE_ENV === 'production') throw new Error('Invalid moderation configuration')
 }

@@ -142,3 +142,32 @@ export function commentaryPrompt(ball: PublicBall, maxTokens = 256) {
   }
   return { prompt, validate }
 }
+
+// Ask the model to edit this delivery by selecting a complete grounded line.
+// The key has no meaning across deliveries. Never use a default on failure.
+export function compactCommentary(ball: PublicBall, maxTokens = 128) {
+  const starts = outcome(ball)
+  const ends = context(ball).filter(Boolean)
+  const choices = starts.map((_, i) => {
+    const start = starts[(i + ball.seq) % starts.length]!
+    const end = ends.length ? ends[(i + ball.seq) % ends.length] : undefined
+    return start + (end ? ' — ' + end : '') + '.'
+  })
+  const options = Object.fromEntries(choices.map((line, i) => [String.fromCharCode(65 + i), line]))
+  const prompt: Prompt = {
+    feature: 'commentary',
+    field: 'pick',
+    choices: Object.keys(options),
+    maxTokens,
+    system:
+      'Pick the most natural, informative cricket line for this ball. Return only JSON {"pick":"letter"}.',
+    data: JSON.stringify(options),
+  }
+  function validate(raw: unknown) {
+    const { pick } = z.strictObject({ pick: z.string().length(1) }).parse(raw)
+    if (!Object.hasOwn(options, pick) || options[pick]!.length > 112)
+      throw new Error('Invalid selection')
+    return options[pick]!
+  }
+  return { prompt, validate }
+}

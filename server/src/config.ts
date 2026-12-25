@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto'
+import { activation } from './activation.js'
 import { z } from 'zod'
 
 const localDatabase = 'postgresql://krikbuzz@127.0.0.1:15432/krikbuzz'
@@ -61,7 +62,32 @@ export function readStorageConfig(
   purpose: 'runtime' | 'migration' | 'commentary' = 'runtime',
 ) {
   const schema = purpose === 'migration' ? migration : production
-  const base = env.NODE_ENV === 'production' ? schema : local
+  const approved = activation(env) && purpose !== 'migration'
+  if (
+    env.NODE_ENV === 'production' &&
+    !approved &&
+    (env.AI_ENABLED === 'true' || (env.ASK_PROVIDER && env.ASK_PROVIDER !== 'off'))
+  )
+    throw new Error('Invalid AI activation')
+  if (approved) {
+    const spend = z.string().regex(/^[1-9]\d{0,8}$/)
+    if (
+      !spend.safeParse(env.AI_GROQ_DAILY_CENTS).success ||
+      !spend.safeParse(env.AI_CLOUDFLARE_DAILY_CENTS).success ||
+      env.GROQ_API_KEY ||
+      env.CLOUDFLARE_API_TOKEN
+    )
+      throw new Error('Invalid production AI limits or credentials')
+  }
+  const base = approved
+    ? production.extend({
+        AI_ENABLED: z.literal('true'),
+        CHAT_MODERATION_PROVIDER: z.enum(['off', 'groq']),
+        ASK_PROVIDER: z.enum(['off', 'groq']).optional(),
+      })
+    : env.NODE_ENV === 'production'
+      ? schema
+      : local
   const parsed = (
     purpose === 'commentary'
       ? base.extend({ AI_ENABLED: z.enum(['true', 'false']).default('false') })

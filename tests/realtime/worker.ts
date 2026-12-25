@@ -9,6 +9,9 @@ import { fixtureModerator } from '../moderation/fixture.js'
 import { meteredModeration } from '../../server/src/groq.js'
 import { moderation } from '../../server/src/moderation.js'
 import { fake } from '../commentary/fake.js'
+import { setTimeout as delay } from 'node:timers/promises'
+import { askSettings } from '../../server/src/ask.js'
+import { moderationCases } from '../ai/cases.js'
 import { fixtureAsk } from '../ask/fixture.js'
 import type { Setup } from './cluster.js'
 import { clock, observePool } from './probes.js'
@@ -50,23 +53,42 @@ async function launch(options: Setup) {
   let slow: Socket | undefined
   let corked = false
   let fail = options.failRead
-  const moderator = options.metered
+  const continuous = { AI_PROFILE: 'continuous' }
+  const moderator = options.continuous
     ? moderation(
         meteredModeration(
           storage.db,
           {
             ...fake(),
-            prepare: () => ({
-              reserved: 1000,
-              send: async () => ({ value: { decision: 'allow' } }),
+            prepare: (prompt) => ({
+              reserved: 1600,
+              send: async (signal) => {
+                await delay(435, undefined, { signal })
+                const decision = moderationCases.find(([t]) => t === prompt.data)?.[1]
+                return { value: { decision }, usage: { inputTokens: 243, outputTokens: 32 } }
+              },
             }),
           },
-          { AI_RPD: '4' },
+          continuous,
         ),
       )
-    : options.chat
-      ? fixtureModerator()
-      : undefined
+    : options.metered
+      ? moderation(
+          meteredModeration(
+            storage.db,
+            {
+              ...fake(),
+              prepare: () => ({
+                reserved: 1000,
+                send: async () => ({ value: { decision: 'allow' } }),
+              }),
+            },
+            { AI_RPD: '4' },
+          ),
+        )
+      : options.chat
+        ? fixtureModerator()
+        : undefined
   const app = createApp(
     storage,
     false,
@@ -106,7 +128,9 @@ async function launch(options: Setup) {
     },
     moderator,
     undefined,
-    options.ask && fixtureAsk(options.ask),
+    options.continuous
+      ? askSettings(fixtureAsk().provider, continuous)
+      : options.ask && fixtureAsk(options.ask),
   )
   if (options.slow)
     app.server.once('connection', (socket) => {

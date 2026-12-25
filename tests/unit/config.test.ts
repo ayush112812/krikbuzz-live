@@ -49,6 +49,30 @@ const deployed = {
   CHAT_MODERATION_PROVIDER: 'off',
 }
 
+it('requires independent approval, spend limits and file-only credentials for active production AI', () => {
+  const enabled = {
+    ...deployed,
+    AI_ENABLED: 'true',
+    AI_PROFILE: 'continuous',
+    AI_SPENDING_APPROVED: 'yes',
+    AI_GROQ_DAILY_CENTS: '20',
+    AI_CLOUDFLARE_DAILY_CENTS: '25',
+    ASK_PROVIDER: 'groq',
+  }
+  expect(readConfig(enabled).port).toBe(3000)
+  for (const override of [
+    { AI_PROFILE: undefined },
+    { AI_SPENDING_APPROVED: 'no' },
+    { AI_CLOUDFLARE_DAILY_CENTS: '0' },
+    { AI_GROQ_DAILY_CENTS: 'ten' },
+    { GROQ_API_KEY: 'invalid' },
+    { CLOUDFLARE_API_TOKEN: 'invalid' },
+    { ASK_PROVIDER: 'other' },
+  ]) {
+    expect(() => readConfig({ ...enabled, ...override })).toThrow('Invalid')
+  }
+})
+
 it('limits proxy trust to the production peer and keeps signing keys out of workers', () => {
   const config = readConfig(deployed)
   expect(config.host).toBe('0.0.0.0')

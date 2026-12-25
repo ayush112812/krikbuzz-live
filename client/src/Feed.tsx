@@ -35,7 +35,7 @@ export function Outcome({ ball }: { ball: PublicBall }) {
 type LineProps = { ball: PublicBall; commentary: CommentaryStore }
 export function Line({ ball, commentary }: LineProps) {
   const event = useStore(commentary.lines, (lines) => lines.get(ball.seq))
-  const pending = ball.commentaryStatus === 'processing' || ball.commentaryStatus === 'pending'
+  const pending = ball.commentaryStatus !== 'ready'
   useEffect(
     () => (pending ? commentary.track(ball.seq) : undefined),
     [pending, commentary, ball.seq],

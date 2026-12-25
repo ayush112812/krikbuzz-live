@@ -44,48 +44,8 @@ export interface Provider {
   }
 }
 
-export function setting(
-  env: NodeJS.ProcessEnv,
-  key: string,
-  fallback: number,
-  max = 1_000_000_000,
-) {
-  const raw = env[key] ?? String(fallback)
-  if (!/^[1-9]\d*$/.test(raw) || Number(raw) > max) throw new Error('Invalid limit for ' + key)
-  return Number(raw)
-}
-
-export function limits(env: NodeJS.ProcessEnv, model: string) {
-  function caps(prefix: string) {
-    return {
-      rpm: setting(env, prefix + '_RPM', 10),
-      rpd: setting(env, prefix + '_RPD', 100),
-      tpm: setting(env, prefix + '_TPM', 8000),
-      tpd: setting(env, prefix + '_TPD', 200000),
-      slots: setting(env, prefix + '_CONCURRENCY', 3, 32),
-    }
-  }
-  const commentary = setting(env, 'AI_COMMENTARY_PERCENT', 60, 99)
-  const moderation = setting(env, 'AI_MODERATION_PERCENT', 30, 99)
-  if (commentary + moderation >= 100) throw new Error('Leave capacity for questions')
-  const ask = setting(env, 'AI_ASK_PERCENT', 100 - commentary - moderation, 99)
-  if (commentary + moderation + ask > 100) throw new Error('Invalid feature shares')
-  return {
-    org: caps('AI'),
-    model: caps('AI_' + model.replace(/[^a-z0-9]/gi, '_').toUpperCase()),
-    commentary,
-    moderation,
-    ask,
-    summary: {
-      rpm: setting(env, 'AI_SUMMARY_RPM', 1),
-      rpd: setting(env, 'AI_SUMMARY_RPD', 3),
-      tpm: setting(env, 'AI_SUMMARY_TPM', 4000),
-      tpd: setting(env, 'AI_SUMMARY_TPD', 12000),
-      slots: 1,
-    },
-    askMinute: { rpm: setting(env, 'AI_ASK_RPM', 1), tpm: setting(env, 'AI_ASK_TPM', 6000) },
-  }
-}
+export { setting, limits } from './capacity.js'
+import { limits, usageWindow } from './capacity.js'
 type Limits = ReturnType<typeof limits>
 export type Call = ReturnType<Provider['prepare']> & {
   id: string
@@ -103,33 +63,19 @@ export function prepare(provider: Provider, prompt: Prompt): Call {
   }
 }
 
-// All callers take the same short transaction lock before reading counters.
+// Callers sharing a provider take its short transaction lock before reading counters.
 // Under READ COMMITTED the next statement sees the previous holder's insert.
-export async function reserve(tx: NodePgDatabase, call: Call, budget: Limits) {
+export async function reserve(tx: NodePgDatabase, call: Call, budget: Limits, recovery = false) {
   const { provider, model, feature, reserved, id } = call
-  await tx.execute(sql`select pg_advisory_xact_lock(19141,1)`)
+  await tx.execute(sql`select pg_advisory_xact_lock(19142,hashtext(${provider}))`)
   const blocked = await tx.execute(sql`select 1 from ai_requests where provider=${provider}
     and cooldown > statement_timestamp() and (model=${model} or outcome in ('credentials','rate')) limit 1`)
   if (blocked.rowCount) return 'cooldown'
-  const usage = await tx.execute<{
-    scope: string
-    rpm: number
-    rpd: number
-    tpm: number
-    tpd: number
-    slots: number
-  }>(sql`with recent as (
-    select model, feature,
-      started_at > statement_timestamp() - interval '1 minute' as minute,
-      finished_at is null and started_at > statement_timestamp() - interval '30 seconds' as active,
-      coalesce(input_tokens+output_tokens,reserved) as tokens
-    from ai_requests where provider=${provider} and started_at > statement_timestamp() - interval '24 hours'
-  ) select case when grouping(model)=0 then 'model' when grouping(feature)=0 then 'feature' else 'org' end as scope,
-    count(*) filter(where minute)::int rpm, count(*)::int rpd,
-    coalesce(sum(tokens) filter(where minute),0)::float8 tpm, coalesce(sum(tokens),0)::float8 tpd,
-    count(*) filter(where active)::int slots
-  from recent group by grouping sets((), (model), (feature))
-  having (grouping(model)=1 or model=${model}) and (grouping(feature)=1 or feature=${feature})`)
+  const usage = await usageWindow(tx, provider, model, feature)
+  const org = usage.rows.find((r) => r.scope === 'org')!
+  // Reserve unknown tokens at the highest output price for the selected model.
+  const rate = provider === 'cloudflare' ? 112 : model === 'openai/gpt-oss-20b' ? 360 : 710
+  if (budget.cents && org.nano + reserved * rate > budget.cents * 10000000) return 'spend'
   for (const metric of ['slots', 'rpd', 'tpd', 'rpm', 'tpm'] as const) {
     const increment = metric === 'tpd' || metric === 'tpm' ? reserved : 1
     const share = feature === 'summary' ? 0 : budget[feature] / 100
@@ -142,25 +88,41 @@ export async function reserve(tx: NodePgDatabase, call: Call, budget: Limits) {
         : feature === 'ask' && (metric === 'rpm' || metric === 'tpm')
           ? Math.min(ceiling, budget.askMinute[metric])
           : ceiling * share
-    const cap = metric === 'slots' ? Math.max(1, Math.round(allocation)) : Math.floor(allocation)
+    const cap =
+      budget.features?.[feature][metric] ??
+      (metric === 'slots' ? Math.max(1, Math.round(allocation)) : Math.floor(allocation))
+    if (increment > ceiling || (recovery && increment > budget.history[metric])) return metric
     // A scope with no prior calls has no GROUP BY row.
     if (
       increment > cap ||
-      usage.rows.some(
-        (row) =>
-          row[metric] + increment >
-          (row.scope === 'feature'
+      usage.rows.some((row) => {
+        if (row.scope === 'history')
+          return recovery && row[metric] + increment > budget.history[metric]
+        const max =
+          row.scope === 'feature'
             ? cap
             : row.scope === 'model'
               ? budget.model[metric]
-              : budget.org[metric]),
-      )
+              : budget.org[metric]
+        // Keep space for live activity when recovering older requests.
+        const headroom =
+          recovery && budget.features
+            ? metric === 'slots'
+              ? Number(max > 1)
+              : metric === 'rpm'
+                ? Math.ceil(max * 0.1)
+                : metric === 'tpm'
+                  ? Math.ceil(max * 0.1)
+                  : 0
+            : 0
+        return row[metric] + increment + headroom > max
+      })
     )
       return metric
   }
   await tx
     .insert(aiRequests)
-    .values({ id, provider, model, feature, reserved, startedAt: sql`clock_timestamp()` })
+    .values({ id, provider, model, feature, reserved, recovery, startedAt: sql`clock_timestamp()` })
   return null
 }
 

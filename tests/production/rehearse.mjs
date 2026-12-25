@@ -26,7 +26,7 @@ async function start() {
   stack.init()
   assert.match(stack.prepare(), /Demo created/)
   assert.match(stack.prepare(), /Existing demo preserved/)
-  assert.equal(sql('select count(*) from drizzle.__drizzle_migrations'), '7')
+  assert.equal(sql('select count(*) from drizzle.__drizzle_migrations'), '8')
   const worker = ['run', '--rm', '--no-deps', '-T', 'tools', 'node', 'server/dist/commentate.js']
   assert.match(stack.run(worker).toString(), /Commentary disabled/)
   assert.deepEqual(JSON.parse(stack.run([...worker, '--status']).toString()), [])

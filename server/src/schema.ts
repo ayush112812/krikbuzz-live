@@ -26,6 +26,7 @@ export const aiRequests = pgTable(
     provider: text().notNull(),
     model: text().notNull(),
     feature: text().notNull(),
+    recovery: boolean().notNull().default(false),
     reserved: integer().notNull(),
     startedAt: time('started_at').notNull(),
     finishedAt: time('finished_at'),
@@ -196,6 +197,9 @@ export const balls = pgTable(
     index('balls_unpublished')
       .on(t.matchId, t.seq)
       .where(sql`${t.publishedAt} is null`),
+    index('pending_commentary_sequence')
+      .on(t.matchId, t.seq)
+      .where(sql`${t.commentaryStatus} = 'pending'`),
     index('commentary_due')
       .on(t.commentaryNextRetryAt, t.matchId, t.seq)
       .where(sql`${t.commentaryStatus} = 'pending'`),
@@ -208,10 +212,15 @@ export const balls = pgTable(
 // Completions can commit in a different order from the original deliveries.
 export const commentaryEvents = pgTable(
   'commentary_events',
-  { matchId: text('match_id').notNull(), position: integer().notNull(), seq: integer().notNull() },
+  {
+    matchId: text('match_id').notNull(),
+    position: integer().notNull(),
+    seq: integer().notNull(),
+    failed: boolean().notNull().default(false),
+  },
   (t) => [
     primaryKey({ columns: [t.matchId, t.position] }),
-    uniqueIndex('one_commentary_event').on(t.matchId, t.seq),
+    uniqueIndex('one_commentary_event').on(t.matchId, t.seq, t.failed),
     foreignKey({ columns: [t.matchId, t.seq], foreignColumns: [balls.matchId, balls.seq] }),
   ],
 )

@@ -27,7 +27,8 @@ const now = sql`clock_timestamp()`
 export function summarySettings(provider: Provider, env: NodeJS.ProcessEnv = {}) {
   return {
     provider,
-    budget: limits(env, provider.model),
+    afterSeq: undefined as number | undefined,
+    budget: limits(env, provider.model, provider.name),
     timeout: setting(env, 'SUMMARY_TIMEOUT_MS', 10000, 20000),
   }
 }
@@ -90,8 +91,21 @@ function verifyCard(card: Innings, rows: (typeof balls.$inferSelect)[]) {
   return facts
 }
 
-export function claimSummary(db: NodePgDatabase, settings: Settings, only?: number) {
+export function claimSummary(
+  db: NodePgDatabase,
+  settings: Settings,
+  only?: number,
+  history = false,
+) {
   return matchTransaction(db, async (tx) => {
+    const live = sql`(created_at >= now()-interval '1 hour' and final_seq in
+ (select final_seq from innings_summaries where match_id='demo' order by final_seq desc limit 8))`
+    if (history) {
+      const lag = await tx.execute(sql`select 1 from balls where match_id='demo'
+ and seq>(select greatest(latest_seq-24,coalesce((select after_seq from ai_activation where feature='commentary'),latest_seq)) from matches where id='demo')
+ and commentary_status in ('pending','processing') and created_at<now()-interval '3 seconds' limit 1`)
+      if (lag.rowCount) return { kind: 'idle' as const }
+    }
     const [job] = await tx
       .select()
       .from(jobs)
@@ -99,13 +113,12 @@ export function claimSummary(db: NodePgDatabase, settings: Settings, only?: numb
         and(
           eq(jobs.matchId, 'demo'),
           only === undefined
-            ? sql`(created_at >= now()-interval '1 hour' and final_seq in
- (select final_seq from innings_summaries where match_id='demo' order by final_seq desc limit 8) or status='processing')`
+            ? sql`final_seq>${settings.afterSeq ?? 0} and ${history ? sql`not ${live}` : settings.afterSeq === undefined ? sql`(${live} or status='processing')` : live}`
             : key(only),
           sql`status in ('pending','processing') and available_at<=now()`,
         ),
       )
-      .orderBy(desc(jobs.finalSeq))
+      .orderBy(history ? jobs.finalSeq : desc(jobs.finalSeq))
       .limit(1)
       .for('update', { skipLocked: true })
     if (!job) return { kind: 'idle' as const }
@@ -152,7 +165,7 @@ export function claimSummary(db: NodePgDatabase, settings: Settings, only?: numb
       return { kind: 'failed' as const }
     }
     const call = prepare(settings.provider, proposal.prompt)
-    const denied = await reserve(tx, call, settings.budget)
+    const denied = await reserve(tx, call, settings.budget, history)
     if (denied) {
       await tx
         .update(jobs)
@@ -222,7 +235,14 @@ export async function runSummary(
   only?: number,
 ) {
   stop.throwIfAborted()
-  const job = await claimSummary(db, settings, only)
+  let job = await claimSummary(
+    db,
+    settings,
+    only,
+    only !== undefined && settings.afterSeq !== undefined,
+  )
+  if (only === undefined && job.kind === 'idle' && settings.afterSeq !== undefined)
+    job = await claimSummary(db, settings, only, true)
   return job.kind === 'claimed'
     ? finishSummary(db, job, AbortSignal.any([stop, AbortSignal.timeout(settings.timeout)]))
     : job.kind

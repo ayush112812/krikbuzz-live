@@ -1,4 +1,7 @@
 import { setTimeout as delay } from 'node:timers/promises'
+import { activate } from './recovery.js'
+import { activation } from './activation.js'
+import { markProgress } from './progress.js'
 import { drizzle } from 'drizzle-orm/node-postgres'
 import { readStorageConfig } from './config.js'
 import { selectedGroq } from './groq.js'
@@ -9,7 +12,7 @@ import { runSummary, summarySettings } from './summary-worker.js'
 async function main() {
   const env = process.env
   if (
-    env.NODE_ENV === 'production' ||
+    (env.NODE_ENV === 'production' && !activation(env)) ||
     env.SUMMARY_PROVIDER !== 'groq' ||
     env.SUMMARY_OPT_IN !== 'yes'
   )
@@ -28,10 +31,12 @@ async function main() {
   const stop = new AbortController()
   for (const event of ['SIGINT', 'SIGTERM', 'disconnect']) process.once(event, () => stop.abort())
   try {
+    if (env.AI_PROFILE === 'continuous') settings.afterSeq = await activate(db, 'summary')
     await redis.start()
     while (!stop.signal.aborted) {
       try {
         const status = await runSummary(db, settings, stop.signal, only)
+        markProgress()
         if (status !== 'idle' || only) console.info({ summary: status })
         if (status === 'ready' || status === 'failed')
           await redis
