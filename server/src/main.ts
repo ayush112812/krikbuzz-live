@@ -1,4 +1,5 @@
 import { createApp } from './app.js'
+import { configuredAsk } from './ask.js'
 import { readConfig } from './config.js'
 import { createStorage } from './storage.js'
 import { configuredGroq } from './groq.js'
@@ -18,6 +19,7 @@ async function start() {
     },
     classify && moderation(classify),
     config.trustedProxy,
+    configuredAsk(process.env),
   )
   try {
     await app.listen({ host: config.host, port: config.port })

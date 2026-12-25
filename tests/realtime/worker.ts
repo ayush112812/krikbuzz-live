@@ -9,6 +9,7 @@ import { fixtureModerator } from '../moderation/fixture.js'
 import { meteredModeration } from '../../server/src/groq.js'
 import { moderation } from '../../server/src/moderation.js'
 import { fake } from '../commentary/fake.js'
+import { fixtureAsk } from '../ask/fixture.js'
 import type { Setup } from './cluster.js'
 import { clock, observePool } from './probes.js'
 
@@ -99,6 +100,8 @@ async function launch(options: Setup) {
       },
     },
     moderator,
+    undefined,
+    options.ask && fixtureAsk(options.ask),
   )
   if (options.slow)
     app.server.once('connection', (socket) => {

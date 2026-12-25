@@ -1,0 +1,199 @@
+import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { askResponse, questionLimit, type AskResponse } from '@krikbuzz/shared'
+
+const suggestions = [
+  'Who is the top scorer?',
+  'What happened on the last delivery?',
+  'What is the current score?',
+]
+const titles = {
+  answered: 'From the match',
+  empty: 'No matching play',
+  missing: 'Not available yet',
+  clarify: 'A little more detail',
+  unsupported: 'Outside the match record',
+}
+
+function Answer({ result, question }: { result: AskResponse; question: string }) {
+  return (
+    <article className="mt-5 rounded-xl bg-emerald-50 p-4 wrap-anywhere">
+      <p className="text-xs font-bold tracking-wide text-emerald-800 uppercase">
+        {titles[result.status]}
+      </p>
+      <p className="mt-2 text-sm text-slate-700">{question}</p>
+      <p className="mt-1 text-lg font-semibold">{result.answer}</p>
+      <p className="mt-2 text-sm text-slate-700">
+        Game {result.gameId} · Innings {result.innings} · {result.overs} ov · As of #
+        {result.asOfSeq}
+      </p>
+      {!!result.evidence.length && (
+        <details className="mt-2 border-t border-emerald-900/15 text-sm">
+          <summary className="cursor-pointer py-3 font-semibold text-emerald-900">
+            See evidence
+          </summary>
+          {result.evidence.map(({ scope, source, from, through, samples }, i) => (
+            <div key={i} className="mb-2">
+              <p className="font-semibold">
+                {source} · {scope}
+              </p>
+              {from !== null && (
+                <p>
+                  Checked #{from}
+                  {through !== from && ' to #' + through}
+                </p>
+              )}
+              <ul>
+                {samples.map((b) => (
+                  <li key={b.seq} className="mt-1">
+                    #{b.seq} · Innings {b.innings} · {b.overs} ov · {b.detail}
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ))}
+        </details>
+      )}
+    </article>
+  )
+}
+
+export function Ask({
+  active,
+  connected,
+  matchId,
+}: {
+  active: boolean
+  connected: boolean
+  matchId: string
+}) {
+  const [draft, edit] = useState('')
+  const [result, setResult] = useState<{ question: string; result: AskResponse }>()
+  const [error, setError] = useState('')
+  const [pending, setPending] = useState('')
+  const [wait, setWait] = useState(0)
+  const input = useRef<HTMLInputElement>(null)
+  const request = useRef<AbortController | null>(null)
+  useEffect(() => () => request.current?.abort(), [])
+  useEffect(() => {
+    if (!wait) return
+    const timer = setTimeout(() => setWait(wait - 1), 1000)
+    return () => clearTimeout(timer)
+  }, [wait])
+
+  const question = draft.trim()
+  const disabled = !connected || !!wait || !question || pending === question
+  async function submit(event: FormEvent) {
+    event.preventDefault()
+    if (disabled) return
+    request.current?.abort()
+    const current = new AbortController()
+    request.current = current
+    setPending(question)
+    setError('')
+    setResult(undefined)
+    try {
+      const res = await fetch('/api/matches/' + encodeURIComponent(matchId) + '/ask', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ question }),
+        signal: AbortSignal.any([current.signal, AbortSignal.timeout(15000)]),
+      })
+      if (current.signal.aborted) return
+      if (res.status === 429) {
+        setWait(Math.max(1, Math.min(60, Number(res.headers.get('Retry-After')) || 60)))
+        setError('Question limit reached. Please wait before trying again.')
+        return
+      }
+      if (!res.ok) {
+        const problem = res.status === 503 ? await res.json().catch(() => null) : null
+        if (current.signal.aborted) return
+        if (problem?.code === 'ASK_DISABLED') {
+          setError('Ask is disabled on this server. Live scores are still available.')
+          return
+        }
+        if (problem?.code === 'ASK_CAPACITY') {
+          setError('Ask has reached its shared limit. Try again later.')
+          return
+        }
+        setError(
+          res.status === 400
+            ? 'Check your question and try again.'
+            : 'Ask is temporarily unavailable. You can retry here.',
+        )
+        return
+      }
+      const result = askResponse.parse(await res.json())
+      if (result.matchId !== matchId) throw new Error()
+      if (!current.signal.aborted) setResult({ question, result })
+    } catch {
+      if (!current.signal.aborted) setError('Couldn’t verify an answer. Please try again.')
+    } finally {
+      if (request.current === current) setPending('')
+    }
+  }
+
+  return (
+    <section
+      hidden={!active}
+      className="predict-panel self-start p-4 sm:p-6"
+      aria-labelledby="ask-title"
+    >
+      <h2 id="ask-title" className="text-xl font-bold">
+        Ask the Match
+      </h2>
+      <p className="mt-1 text-sm text-slate-600">
+        Ask about recorded play in this game. Leave out personal details.
+      </p>
+      <form className="mt-4" onSubmit={submit} aria-busy={!!pending}>
+        <label htmlFor="question">Your question</label>
+        <input
+          ref={input}
+          id="question"
+          type="text"
+          autoComplete="off"
+          enterKeyHint="send"
+          placeholder="How many wickets fell?"
+          maxLength={questionLimit}
+          value={draft}
+          onChange={(e) => {
+            edit(e.target.value)
+            setError('')
+          }}
+        />
+        <button type="submit" className="primary mt-3" disabled={disabled}>
+          {wait
+            ? 'Retry in ' + wait + 's'
+            : pending === question && pending
+              ? 'Checking…'
+              : error
+                ? 'Retry question'
+                : 'Ask question'}
+        </button>
+      </form>
+      {!connected && (
+        <p className="mt-3 text-sm">Reconnect to ask. Your draft is saved on this page.</p>
+      )}
+      <div role="status" aria-atomic="true">
+        {pending && <p className="mt-4 text-sm">Checking the match record…</p>}
+        {error && <p className="pick-status">{error}</p>}
+        {result && <Answer {...result} />}
+      </div>
+      <h3 className="mt-5 text-sm font-semibold text-slate-600">Try a question</h3>
+      <div className="mt-2 flex flex-wrap gap-2">
+        {suggestions.map((q) => (
+          <button
+            key={q}
+            className="min-h-11 rounded-xl border border-emerald-900/20 px-3 py-2 text-left text-sm font-semibold text-emerald-900 hover:bg-emerald-50"
+            onClick={() => {
+              edit(q)
+              setError('')
+              input.current?.focus()
+            }}
+          >
+            {q}
+          </button>
+        ))}
+      </div>
+    </section>
+  )
+}

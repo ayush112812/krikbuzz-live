@@ -15,6 +15,7 @@ import { predictionLoad, windowKey } from './prediction-load.js'
 import { chatLoad } from './chat-load.js'
 import { viewers } from './viewers.js'
 import { commentaryLoad } from './commentary-load.js'
+import { askLoad } from './ask-load.js'
 
 async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
   const started = clock()
@@ -45,9 +46,12 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     await prefill(c.db, since)
     await c.pool.query('UPDATE matches SET publish_after=latest_seq')
     const prefilled = clock()
+    const ask = process.argv.find((a) => a.startsWith('--ask='))?.slice(6)
+    assert(ask === undefined || ask === 'normal' || ask === 'slow' || ask === 'failed')
+    const options = ask ? ({ chat, ask } as const) : { chat }
     const [a, b, publisher] = await Promise.all([
-      c.worker('A', { chat }),
-      c.worker('B', { chat }),
+      c.worker('A', options),
+      c.worker('B', options),
       c.worker('publisher'),
     ])
     assert.notEqual(a.pid, b.pid)
@@ -74,6 +78,7 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     }
     const writer = observePool(c.pool)
     const origins = hubs.map((h) => h.origin)
+    const questions = ask && askLoad(c, origins, ask)
     const conversation = chat ? chatLoad(c, origins, tokens) : undefined
     if (browsing) views = await viewers(origins, tokens, since, chat)
     if (loaded) load = await predictionLoad(c, origins, tokens, views)
@@ -89,6 +94,7 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
         if (result.kind === 'committed') {
           commits.push({ seq: result.seq, before, ack: performance.now() })
           ai?.offer(result.seq)
+          questions?.offer(result.seq)
           beats.push({
             seq: result.seq,
             before: host,
@@ -122,6 +128,7 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
       ledger.map((b) => b.seq),
     )
     const progress = await c.progress()
+    await questions?.verify(ledger)
     assert.equal(progress.latest, through)
     const times = new Map(commits.map((t) => [t.seq, t]))
     const chatReport = await conversation?.verify()

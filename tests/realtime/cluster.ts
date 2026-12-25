@@ -15,6 +15,7 @@ import { players } from './prediction-load.js'
 import type { Metrics } from './probes.js'
 
 type Options = {
+  ask?: import('../ask/fixture.js').Mode
   postgresHints?: boolean
   pollMs?: number
   authWindowMs?: number

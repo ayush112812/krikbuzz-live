@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Guests can read fan chat. Sending requires a signed-in account and a configured moderator. A separate worker can add commentary to existing deliveries. Live provider access, language quality and sustained capacity remain unverified. Ask the Match, innings recaps, offline reload and a public demo are still pending.
+The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Guests can read fan chat. Sending requires a signed-in account and a configured moderator. A separate worker can add commentary to existing deliveries. Guests can use Ask the Match with a configured planner. Live Ask quality, moderation and sustained capacity remain unverified. Innings recaps, offline reload and a public demo are still pending.
 
 ## Run locally
 
@@ -80,6 +80,16 @@ Send `{"text":"What a shot!"}` to `POST /api/matches/:id/chat` with Bearer authe
 
 Chat starts read-only. To enable paid moderation when authorized, set `CHAT_MODERATION_PROVIDER=groq` and supply `GROQ_API_KEY` privately in the ignored root `.env` before starting the APIs. `CHAT_MODERATION_MODEL` defaults to `openai/gpt-oss-20b`. Choose a model that supports strict JSON Schema and the adapter's reasoning settings. Moderation has its own opt-in and shares organization limits with commentary. Only submitted text and the fixed review instructions go to Groq. See [verification](TESTING.md) for the optional provider check.
 
+## Ask the Match
+
+Open **Ask**, choose an example or type a question, then press Enter. The live score continues while you wait. The answer stays labelled with the original game, innings, overs and sequence. Expand **See evidence** for the source and delivery references. A new submission supersedes a pending one. Switching views preserves the question on this page. No question is automatically resent.
+
+Guests can send `{"question":"Who is the top scorer?"}` to `POST /api/matches/demo/ask`. Use one line of up to 200 characters and a JSON body of at most 2,048 bytes. A 200 response includes `answer`, `status`, `matchId`, `gameId`, `innings`, `overs`, `asOfSeq` and compact `evidence`. Status distinguishes an answer, no matching event, missing data, clarification and refusal. Invalid input returns 400, an invalid supplied Bearer credential 401, an unknown match 404 and a sixth attempt per IP in a rolling minute 429 with `Retry-After`. Both APIs share the limit. Disabled planning, unavailable dependencies, failed model validation or insufficient capacity return 503.
+
+Try the current score, a batter's strike rate, the last three completed overs, a powerplay comparison or the last six. Use a roster name and specify the innings when needed. Only this game's recorded facts are available. Predictions, outside records, invented premises and unrecorded details are out of scope. Some English and Romanized Hindi phrasing can require rewording. See the [query rules](ARCHITECTURE.md#ask-the-match).
+
+Local inference is optional. With separate authorization, set `ASK_PROVIDER=groq` and supply `GROQ_API_KEY` privately to the API processes. The default `ASK_MODEL` is `openai/gpt-oss-120b`. The 20B alternative is configurable. Only the question, team names and matching player names accompany the planning instructions. Leave personal details out of questions. Production inference stays disabled. Use [the isolated tests](TESTING.md#ask-the-match) without a key.
+
 ## Reconnect check
 
 Connect to `ws://127.0.0.1:3000/ws?matchId=demo&since=<latestSeq>` using the snapshot cursor. Each JSON ball includes `type`, `seq` and the delivery score. New balls also include `after` with the next active players. The browser checks older replays against a fresh scorecard. The server sends a `ready` marker after replay. Resume from your last applied ball if disconnected. To check the running demo, use the following command.
@@ -115,3 +125,5 @@ Codex implemented the production images, proxy, configuration validation, disabl
 Codex extended the moderation transport and added a shared reservation ledger. Isolated tests use synthetic responses to check redaction, cooldowns and concurrent reservations across database pools.
 
 Codex implemented commentary, recovery, feed updates and the fake-provider tests. Restricting the model to combinations of verified clauses limits stylistic variety and makes unsupported claims rejectable. The application never substitutes a generated-looking line on failure. Live samples and cost measurements are still needed.
+
+Codex implemented the Ask planner, server calculations, mobile view and verification fixtures. A small daily share exposed a reservation problem. Ask now has explicit minute limits and tests for insufficient daily budgets. Fixture results cannot establish live planning accuracy.

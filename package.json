@@ -41,6 +41,8 @@
     "test:timing": "npm run build:shared && node --import tsx tests/simulation/timing.ts",
     "test:live": "npm run build:shared && node --import tsx tests/realtime/check-live.ts",
     "test:distributed": "npm run build:shared && node --import tsx tests/realtime/distributed.ts",
+    "test:ask": "npm run build:shared && vitest run --no-file-parallelism tests/unit/ask.test.ts tests/integration/ask.test.ts",
+    "smoke:ask": "npm run build:shared && node --import tsx tests/ask/smoke.ts",
     "test:predictions": "npm run build:shared && node --import tsx tests/realtime/distributed.ts --predictions",
     "test:viewers": "npm run build:shared && node --import tsx tests/realtime/distributed.ts --viewers",
     "test:combined": "npm run build:shared && node --import tsx tests/realtime/distributed.ts --chat",

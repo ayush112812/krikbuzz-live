@@ -73,6 +73,12 @@ async function start() {
     assert(!(await web.api(path, 404)).data.includes('<html'))
   }
   await web.api('/api/ready')
+  const ask = match + '/ask'
+  const disabled = await web.api(ask, 503, { body: { question: 'Who is the top scorer?' } })
+  assert.match(JSON.parse(disabled.data).error, /not configured/)
+  const refused = await web.api(ask, 200, { body: { question: 'Who will win tomorrow?' } })
+  assert.equal(JSON.parse(refused.data).status, 'unsupported')
+  assert.equal(sql('select count(*) from ai_requests'), '0')
   const cursor = (await web.snapshot()).latestSeq
   await until(async () => (await web.snapshot()).latestSeq > cursor)
   console.log(

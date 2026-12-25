@@ -8,6 +8,7 @@ import { fixtureModerator } from './moderation/fixture.js'
 import { isolatedMatch } from './match-fixture.js'
 import { runOne } from '../server/src/commentary.js'
 import { simulated } from './commentary/fake.js'
+import { fixtureAsk } from './ask/fixture.js'
 
 // The browser runs through the real Vite proxy. Only the test process controls delivery timing.
 export const test = base.extend<{
@@ -25,6 +26,8 @@ export const test = base.extend<{
         undefined,
         undefined,
         fixtureModerator(),
+        undefined,
+        fixtureAsk(),
       )
       try {
         await app.listen({ host: '127.0.0.1', port: fixture.port })

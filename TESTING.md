@@ -35,6 +35,46 @@ Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. T
 (Invoke-WebRequest http://127.0.0.1:5173/api/ready).Content
 ```
 
+## Ask the Match
+
+With the isolated test containers running, `npm.cmd run test:ask` selects the planner, cricket and HTTP fixtures from the normal suites. The planner tests supply good and bad structured outputs independently of the hand-scored game. They do not measure a model's accuracy. Playwright uses the same HTTP flow with an injected planner. No provider or key is needed. To pause at a question interactively in PowerShell, run `$env:PLAYWRIGHT_CHANNEL='msedge'` and `npx.cmd playwright test tests/e2e/ask.spec.ts --debug` with the test ports free.
+
+Use the regular two-hub driver with each of these commands in sequence.
+
+```powershell
+npm.cmd run test:distributed
+npm.cmd run test:distributed -- --stable --ask=normal
+npm.cmd run test:distributed -- --stable --ask=slow
+npm.cmd run test:distributed -- --stable --ask=failed
+npm.cmd run test:combined -- --ask=slow
+```
+
+Each stable window compares 50 clients against the database across deliveries 218–267. Ask modes alternate nine requests between hubs at six-delivery intervals. Each successful reply must match the original sequence and participants. The failed fixture must produce nine 503 responses. Test budgets allow this synthetic rate, while the same Redis and database admission paths remain active. The combined run also exercises predictions, rankings, reconnects and chat.
+
+### Separately authorized Ask smoke check
+
+Only after approval for one real request, use a fresh PowerShell 7 session in the repository root with Node 24, installed dependencies and a migrated local development database. Confirm remaining provider quota, billing and the same shared limits used by local services. Leave workers off. This command uses an in-memory synthetic game and stores usage in the local application ledger. It reads local connection and budget settings only after checking the temporary permission, key and limits. It rejects production and CI.
+
+```powershell
+$privateKey = Read-Host 'Groq key' -AsSecureString
+try {
+  $env:GROQ_API_KEY = [Net.NetworkCredential]::new('', $privateKey).Password
+  $env:ASK_MODEL = 'openai/gpt-oss-120b'
+  $env:ASK_SMOKE_OPT_IN = 'synthetic'
+  $env:ASK_SMOKE_REQUESTS = '1'
+  $env:ASK_SMOKE_TOKENS = '3800'
+  npm.cmd run smoke:ask
+  if ($LASTEXITCODE) { throw 'Check accounting before any further attempt' }
+} finally {
+  Remove-Item Env:GROQ_API_KEY, Env:ASK_MODEL, Env:ASK_SMOKE_OPT_IN, Env:ASK_SMOKE_REQUESTS, Env:ASK_SMOKE_TOKENS -ErrorAction SilentlyContinue
+  $privateKey.Dispose()
+}
+```
+
+Expect one stopped plan selecting `get_leaders` with `runs` and both correctness flags true. The synthetic leader is P. Das on 14 from six balls at sequence 9. Check the reported model, outcome, latency and usage when supplied. There is no retry. Unknown usage keeps the reservation. A refusal, denial, invalid plan or incorrect fact fails this check. A single success would establish neither broad accuracy nor p95.
+
+For the default model the serialized smoke request reserves 3,480 tokens including 512 completion tokens. At the [120B list rates](https://console.groq.com/docs/model/openai/gpt-oss-120b) of $0.33 and $0.71 per million input and output tokens, this estimates $0.00135 or less at the reservation size. The 3,800-token guard corresponds to about $0.00145. These estimates cannot cap provider billing. Recheck prices before authorizing a call. The optional second and third synthetic cases need separate authorization and sufficient configured budgets. Three requests would allow at most 11,400 estimated tokens, about $0.00435 at those rates. The default one-request minute allowance will stop a second immediate request.
+
 ## Local production rehearsal
 
 Use `npm.cmd run test:production` from a clean working tree with the browser and Docker prerequisites in [operations](OPERATIONS.md). The rehearsal manages two temporary Compose projects independently of the development and integration databases. The public overlay can be validated separately using `config --quiet`. CI checks both configurations with disposable credentials. It does not deploy or run the production load test.
@@ -152,14 +192,14 @@ The separate script uses one synthetic boundary scored by the cricket engine. It
 
 ### Capacity planning
 
-Illustrative assumptions only. Each cell gives requests and total input plus output tokens. Allow one commentary call per 2.5 seconds at 300 input and 100 output tokens, one moderated message per minute at 250 plus 50, and six questions per hour with two calls each totaling 1,200 plus 300 per question. The Ask design is pending. No measured token counts, retries, historical jobs, summaries, audio or pricing are included.
+Illustrative assumptions only. Each cell gives requests and total input plus output tokens. Allow one commentary call per 2.5 seconds at 300 input and 100 output tokens, one moderated message per minute at 250 plus 50, and six questions per hour with one call each totaling 1,200 plus 300 per question. No measured token counts, retries, historical jobs, summaries, audio or pricing are included.
 
 | Duration |              Commentary |          Moderation |               Ask |
 | -------- | ----------------------: | ------------------: | ----------------: |
-| 1 hour   |         1,440 / 576,000 |         60 / 18,000 |        12 / 9,000 |
-| 24 hours |     34,560 / 13,824,000 |     1,440 / 432,000 |     288 / 216,000 |
-| 7 days   |    241,920 / 96,768,000 |  10,080 / 3,024,000 | 2,016 / 1,512,000 |
-| 30 days  | 1,036,800 / 414,720,000 | 43,200 / 12,960,000 | 8,640 / 6,480,000 |
+| 1 hour   |         1,440 / 576,000 |         60 / 18,000 |         6 / 9,000 |
+| 24 hours |     34,560 / 13,824,000 |     1,440 / 432,000 |     144 / 216,000 |
+| 7 days   |    241,920 / 96,768,000 |  10,080 / 3,024,000 | 1,008 / 1,512,000 |
+| 30 days  | 1,036,800 / 414,720,000 | 43,200 / 12,960,000 | 4,320 / 6,480,000 |
 
 At this assumed size commentary alone needs 24 requests and 9,600 tokens per minute. An allowance of 10 requests per minute, 100 per day, 8,000 tokens per minute and 200,000 daily cannot sustain the demo. Even assigning the entire daily request allowance to commentary leaves 34,460 deliveries uncovered. For N historical lines allow another N calls and 400N tokens per pass under these assumptions. Three attempts could triple those numbers. Confirm actual input, reasoning, output, pricing, traffic, concurrent capacity and a hard spending ceiling before any activation.
 

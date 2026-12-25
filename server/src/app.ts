@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto'
 import type { Writable } from 'node:stream'
 import { slidingWindow } from './limit.js'
 import { registerAuth } from './auth.js'
+import { registerAsk, type askSettings } from './ask.js'
 import { registerChat } from './chat.js'
 import type { Moderator } from './moderation.js'
 import { registerMatches } from './matches.js'
@@ -18,6 +19,7 @@ export function createApp(
   realtime?: RealtimeOptions,
   moderator?: Moderator,
   trustedProxy?: string,
+  ask?: ReturnType<typeof askSettings>,
 ) {
   const app = Fastify({
     // One direct IPv4 peer. Never walk a chain supplied by the browser.
@@ -69,6 +71,7 @@ export function createApp(
         realtime?.authWindowMs ?? 60000,
       )
     registerAuth(app, db, key, reserve && (async (ip) => (await reserve(ip)) === 0))
+    registerAsk(app, db, key, transport, ask)
     registerChat(app, db, key, transport, moderator, realtime?.hooks?.chatPublish)
     registerMatches(app, db, key, transport?.cache)
     registerPredictions(app, db, key)

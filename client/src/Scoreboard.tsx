@@ -1,6 +1,7 @@
 import type { LiveScore, PublicBall } from '@krikbuzz/shared'
 import { useEffect, useRef, useState } from 'react'
 import { Chat } from './Chat.js'
+import { Ask } from './Ask.js'
 import { Ground } from './Ground.js'
 import { useLiveMatch, type Match } from './live.js'
 import { Feed, Outcome, Line } from './Feed.js'
@@ -150,7 +151,8 @@ function LastDelivery({ ball }: { ball: PublicBall }) {
 export function Scoreboard(account: AccountActions) {
   const { match, phase, retry, announcement, board, connection, chat, chatThrough, commentary } =
     useLiveMatch()
-  const [view, setView] = useState<'Live' | 'Predict' | 'Chat'>('Live')
+  const [view, setView] = useState<'Live' | 'Predict' | 'Chat' | 'Ask'>('Live')
+  const asking = view === 'Ask'
   const predicting = view === 'Predict'
   const chatting = view === 'Chat'
   const [seen, setSeen] = useState<number | null>(null)
@@ -193,7 +195,7 @@ export function Scoreboard(account: AccountActions) {
   return (
     <main className={chatting ? 'page tabular-nums chatting' : 'page tabular-nums'}>
       <p className="sr-only" aria-live="polite" aria-atomic="true">
-        {announcement}
+        {!asking && announcement}
       </p>
       <div className="match-heading">
         <div>
@@ -241,8 +243,15 @@ export function Scoreboard(account: AccountActions) {
             <span aria-label="New messages" className="chat-dot" role="img" />
           )}
         </button>
+        <button aria-pressed={asking} onClick={() => setView('Ask')}>
+          Ask
+        </button>
       </nav>
-      <div className={predicting ? 'match-body predicting' : 'match-body'}>
+      <div
+        className={
+          asking ? 'match-body asking' : predicting ? 'match-body predicting' : 'match-body'
+        }
+      >
         <div>
           <div ref={summary}>
             <Summary match={match} />
@@ -263,6 +272,7 @@ export function Scoreboard(account: AccountActions) {
           )}
         </div>
         <Feed match={match} commentary={commentary} />
+        <Ask key="demo" matchId="demo" active={asking} connected={live || phase === 'Waiting'} />
         {(chatting || seen !== null) && (
           <Chat
             {...account}

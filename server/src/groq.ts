@@ -110,7 +110,8 @@ export function groqProvider(apiKey: string, model: string, send: typeof fetch =
   return {
     name: 'groq',
     model,
-    prepare({ feature, system, data, field, choices, maxTokens }) {
+    prepare(prompt) {
+      const { feature, system, data, maxTokens } = prompt
       const body = JSON.stringify({
         model,
         messages: [
@@ -122,14 +123,27 @@ export function groqProvider(apiKey: string, model: string, send: typeof fetch =
         response_format: {
           type: 'json_schema',
           json_schema: {
-            name: feature === 'moderation' ? 'chat_moderation' : 'ball_commentary',
+            name:
+              feature === 'ask'
+                ? 'match_plan'
+                : feature === 'moderation'
+                  ? 'chat_moderation'
+                  : 'ball_commentary',
             strict: true,
-            schema: {
-              type: 'object',
-              additionalProperties: false,
-              required: [field],
-              properties: { [field]: { type: 'string', ...(choices && { enum: choices }) } },
-            },
+            schema:
+              prompt.feature === 'ask'
+                ? prompt.schema
+                : {
+                    type: 'object',
+                    additionalProperties: false,
+                    required: [prompt.field],
+                    properties: {
+                      [prompt.field]: {
+                        type: 'string',
+                        ...(prompt.choices && { enum: prompt.choices }),
+                      },
+                    },
+                  },
           },
         },
       })
@@ -155,7 +169,7 @@ export function selectedGroq(env: NodeJS.ProcessEnv, model: string | undefined) 
   if (key && model && models.includes(model)) return groqProvider(key, model)
 }
 
-export function moderationPrompt(text: string): Prompt {
+export function moderationPrompt(text: string) {
   return {
     feature: 'moderation',
     system: policy,
@@ -163,7 +177,7 @@ export function moderationPrompt(text: string): Prompt {
     field: 'decision',
     choices: ['allow', 'block'],
     maxTokens: 512,
-  }
+  } satisfies Prompt
 }
 
 // Raw adapter for isolated transport tests. Runtime calls must reserve first.

@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { aiRequests } from './schema.js'
 
-type Feature = 'commentary' | 'moderation'
+type Feature = 'commentary' | 'moderation' | 'ask'
 type Fault =
   | 'rate'
   | 'timeout'
@@ -27,13 +27,13 @@ export class ProviderError extends Error {
 }
 
 export type Prompt = {
-  feature: Feature
   system: string
   data: string
-  field: string
-  choices?: string[]
   maxTokens: number
-}
+} & (
+  | { feature: 'commentary' | 'moderation'; field: string; choices?: string[] }
+  | { feature: 'ask'; schema: Record<string, unknown> }
+)
 type Usage = { inputTokens: number; outputTokens: number }
 export interface Provider {
   name: string
@@ -68,11 +68,15 @@ export function limits(env: NodeJS.ProcessEnv, model: string) {
   const commentary = setting(env, 'AI_COMMENTARY_PERCENT', 60, 99)
   const moderation = setting(env, 'AI_MODERATION_PERCENT', 30, 99)
   if (commentary + moderation >= 100) throw new Error('Leave capacity for questions')
+  const ask = setting(env, 'AI_ASK_PERCENT', 100 - commentary - moderation, 99)
+  if (commentary + moderation + ask > 100) throw new Error('Invalid feature shares')
   return {
     org: caps('AI'),
     model: caps('AI_' + model.replace(/[^a-z0-9]/gi, '_').toUpperCase()),
     commentary,
     moderation,
+    ask,
+    askMinute: { rpm: setting(env, 'AI_ASK_RPM', 1), tpm: setting(env, 'AI_ASK_TPM', 6000) },
   }
 }
 type Limits = ReturnType<typeof limits>
@@ -122,7 +126,13 @@ export async function reserve(tx: NodePgDatabase, call: Call, budget: Limits) {
   for (const metric of ['slots', 'rpd', 'tpd', 'rpm', 'tpm'] as const) {
     const increment = metric === 'tpd' || metric === 'tpm' ? reserved : 1
     const share = budget[feature] / 100
-    const allocation = Math.min(budget.org[metric], budget.model[metric]) * share
+    const ceiling = Math.min(budget.org[metric], budget.model[metric])
+    // A whole structured request can exceed a small daily share prorated to one minute.
+    // Use explicit burst limits, still inside BOTH rolling ceilings even on the first call.
+    const allocation =
+      feature === 'ask' && (metric === 'rpm' || metric === 'tpm')
+        ? Math.min(ceiling, budget.askMinute[metric])
+        : ceiling * share
     const cap = metric === 'slots' ? Math.max(1, Math.round(allocation)) : Math.floor(allocation)
     // A scope with no prior calls has no GROUP BY row.
     if (
