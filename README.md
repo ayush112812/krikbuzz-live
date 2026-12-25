@@ -92,6 +92,10 @@ The check reads the demo score, receives two deliveries and disconnects for seve
 
 For the two-process checks, run `npm.cmd run test:integration` with the test containers up. Run `npm.cmd run test:distributed` for 25 clients per API over 50 live deliveries, followed by cross-instance reconnects, a hub restart and a temporary Redis outage. These commands start their own isolated processes. The fault check replaces only its temporary Redis container.
 
+## Shared inference limits
+
+Run `npm run db:migrate` before using the APIs or the opt-in provider checks. Both API instances use the same PostgreSQL reservations as background inference. Use identical limits in each process. The strict Groq adapter accepts `openai/gpt-oss-20b` and `openai/gpt-oss-120b`. Check access, usage outside this application and current quotas before enabling either model. A denied reservation leaves chat read-only for that request.
+
 ## AI usage
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
@@ -101,3 +105,5 @@ Codex implemented the workspace, storage, authentication, mobile scoreboard, cri
 Codex traced delivery delays during prediction bursts and reproduced a stale leaderboard response that could erase an accepted pick. The regression test holds the response until after confirmation and checks that the pick stays locked. Chat tests use injected decisions and delayed responses. Live Groq classification still needs verification.
 
 Codex implemented the production images, proxy, configuration validation, disabled-chat state and local rehearsal. Reviewing the readiness probe exposed a risk of losing guest routing during Redis outages. The proxy uses process health and the tests check dependency failures separately.
+
+Codex extended the moderation transport and added a shared reservation ledger. Isolated tests use synthetic responses to check redaction, cooldowns and concurrent reservations across database pools.

@@ -26,7 +26,7 @@ async function start() {
   stack.init()
   assert.match(stack.prepare(), /Demo created/)
   assert.match(stack.prepare(), /Existing demo preserved/)
-  assert.equal(sql('select count(*) from drizzle.__drizzle_migrations'), '5')
+  assert.equal(sql('select count(*) from drizzle.__drizzle_migrations'), '6')
   assert.equal(sql("select has_schema_privilege('krikbuzz','public','CREATE')"), 'f')
   stack.run(
     [

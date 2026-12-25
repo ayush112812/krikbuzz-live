@@ -18,6 +18,31 @@ const time = (name: string) => timestamp(name, { withTimezone: true })
 const created = () => time('created_at').notNull().defaultNow()
 const count = (name: string) => integer(name).notNull().default(0)
 
+// One reservation per possible provider call, including lost replies.
+export const aiRequests = pgTable(
+  'ai_requests',
+  {
+    id: uuid().primaryKey(),
+    provider: text().notNull(),
+    model: text().notNull(),
+    feature: text().notNull(),
+    reserved: integer().notNull(),
+    startedAt: time('started_at').notNull(),
+    finishedAt: time('finished_at'),
+    cooldown: time('cooldown'),
+    outcome: text(),
+    latencyMs: integer('latency_ms'),
+    inputTokens: integer('input_tokens'),
+    outputTokens: integer('output_tokens'),
+  },
+  (t) => [
+    index('ai_window').on(t.provider, t.startedAt),
+    index('ai_cooldown')
+      .on(t.provider, t.cooldown)
+      .where(sql`${t.cooldown} is not null`),
+  ],
+)
+
 export const users = pgTable(
   'users',
   {
@@ -177,6 +202,17 @@ export const balls = pgTable(
     index('commentary_leases')
       .on(t.commentaryClaimedAt)
       .where(sql`${t.commentaryStatus} = 'processing'`),
+  ],
+)
+
+// Completions can commit in a different order from the original deliveries.
+export const commentaryEvents = pgTable(
+  'commentary_events',
+  { matchId: text('match_id').notNull(), position: integer().notNull(), seq: integer().notNull() },
+  (t) => [
+    primaryKey({ columns: [t.matchId, t.position] }),
+    uniqueIndex('one_commentary_event').on(t.matchId, t.seq),
+    foreignKey({ columns: [t.matchId, t.seq], foreignColumns: [balls.matchId, balls.seq] }),
   ],
 )
 

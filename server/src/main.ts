@@ -6,10 +6,11 @@ import { moderation } from './moderation.js'
 
 async function start() {
   const config = readConfig(process.env)
-  const classify = configuredGroq(process.env)
+  const storage = createStorage(config)
+  const classify = configuredGroq(process.env, storage.db)
   if (!classify) console.warn('Chat moderation is not configured. Chat is read-only.')
   const app = createApp(
-    createStorage(config),
+    storage,
     true,
     config.signingKey,
     {

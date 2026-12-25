@@ -1,7 +1,12 @@
 import { configuredGroq } from '../../server/src/groq.js'
 import { moderation } from '../../server/src/moderation.js'
 
-const classify = configuredGroq(process.env)
+import { drizzle } from 'drizzle-orm/node-postgres'
+import { readStorageConfig } from '../../server/src/config.js'
+import { openPool } from '../../server/src/storage.js'
+
+const pool = openPool(readStorageConfig(process.env))
+const classify = configuredGroq(process.env, drizzle(pool))
 if (process.env.CHAT_SMOKE_OPT_IN !== 'yes' || !classify) {
   console.error('Explicit smoke opt-in and Groq moderation configuration required.')
   process.exitCode = 1
@@ -25,3 +30,4 @@ if (process.env.CHAT_SMOKE_OPT_IN !== 'yes' || !classify) {
     }
   }
 }
+await pool.end()
