@@ -109,6 +109,9 @@ services:
   simulator:
     <<: *worker
     command: [node, server/dist/simulate.js]
+  simulator-standby:
+    <<: *worker
+    command: [node, server/dist/simulate.js, --standby]
   publisher:
     <<: *worker
     command: [node, server/dist/publish.js]

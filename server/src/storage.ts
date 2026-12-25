@@ -7,7 +7,7 @@ import { redisLink } from './redis.js'
 import type { Config } from './config.js'
 import { withClient } from './transaction.js'
 
-export function openPool(config: Config, max = 5) {
+export function openPool(config: Config, max = 5, simulator = false) {
   // pg would overwrite a separately supplied password with the URL's empty password.
   const url = new URL(config.postgres.connectionString)
   const pool = new pg.Pool({
@@ -17,7 +17,8 @@ export function openPool(config: Config, max = 5) {
     user: url.username,
     password: config.postgres.password,
     max,
-    connectionTimeoutMillis: 2000,
+    connectionTimeoutMillis: simulator ? 250 : 2000,
+    ...(simulator && { lock_timeout: 180, statement_timeout: 1000 }),
     query_timeout: 3000,
   })
   pool.on('error', () => console.warn('Idle PostgreSQL connection lost'))

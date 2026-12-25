@@ -23,6 +23,8 @@ type Options = {
   failRead?: boolean
   chat?: boolean
   metered?: boolean
+  continuous?: boolean
+  parked?: boolean
   dropChat?: boolean
   failChatPublish?: boolean
   slow?: boolean

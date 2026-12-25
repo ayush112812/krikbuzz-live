@@ -148,7 +148,17 @@ async function interruptRedis(web, ca, token) {
 }
 
 async function restart(web, token) {
-  compose('stop', 'simulator')
+  const from = Number(sql(latest))
+  compose('kill', '-s', 'SIGKILL', 'simulator')
+  await until(() => Number(sql(latest)) >= from + 3)
+  const recovery = JSON.parse(
+    sql(
+      `select json_agg(ms) from (select extract(epoch from created_at-lag(created_at) over(order by seq))*1000 ms from balls where match_id='demo' and seq>=${from}) d where ms is not null`,
+    ),
+  )
+  console.log('Simulator process interruption with warm peer', recovery)
+  assert(recovery.every((ms) => ms > 0 && ms <= 3000))
+  compose('stop', 'simulator', 'simulator-standby')
   const before = Number(sql(latest))
   await sleep(4000)
   assert.equal((await web.snapshot()).latestSeq, before)
@@ -171,6 +181,12 @@ async function restart(web, token) {
   )
   assert.equal(current.simulator, 'current')
   assert.equal((await web.history(before))[0].seq, before + 1)
+  const gap = Number(
+    sql(`select extract(epoch from max(created_at)-min(created_at))*1000 from balls
+    where match_id='demo' and seq in (${before},${before + 1})`),
+  )
+  console.log('Both simulators deliberately stopped, persisted gap ms', gap)
+  assert(gap >= 4000)
   // An imported history fixture exercises a read-only room, without sending.
   sql(`insert into chat_messages(match_id,game_id,user_id,display_name,text)
     select 'demo',1,id,name,'Archived message' from users where role='fan'`)
@@ -202,7 +218,7 @@ async function restart(web, token) {
 }
 
 async function restore(web) {
-  compose('stop', 'simulator')
+  compose('stop', 'simulator', 'simulator-standby')
   await until(() => sql(backlog) === '0')
   const state = sql(facts)
   const last = Number(sql(latest))

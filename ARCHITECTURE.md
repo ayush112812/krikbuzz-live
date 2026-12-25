@@ -2,7 +2,7 @@
 
 ```mermaid
 flowchart TD
-  Simulator[One simulator] --> Writer[Lock match, score, allocate sequence]
+  Simulator[Simulator and warm standby] --> Writer[Lock match, score, allocate sequence]
   Admin[Authorized manual tick] --> Writer
   Writer --> PG[(PostgreSQL history, checkpoint and published_at)]
   PG -->|NOTIFY and 250 ms sweep| Publisher[Ordered publisher per match]
@@ -54,7 +54,7 @@ Each ball records physical runs independently of bat runs and extras. Game and o
 
 The application checks out one PostgreSQL client before Drizzle starts a transaction. Drizzle binds all queries to that client, including rollback. The application releases it once, discarding it on any failure, even a failed BEGIN or rollback. The original operation error takes precedence over a cleanup failure. Existing outer transactions use savepoints. Migrations have the same connection ownership without the match deadlines.
 
-Pool acquisition is bounded at 2 seconds and driver reads at 3 seconds. Match transactions set local PostgreSQL limits of 750 ms per lock wait, 2 seconds per statement and 5 seconds idle in a transaction. This gives the server time to cancel a blocked query before the driver deadline. A driver timeout alone cannot confirm cancellation. These settings do not change the listener session.
+General pool acquisition is bounded at 2 seconds and driver reads at 3 seconds. Match transactions set local PostgreSQL limits of 750 ms per lock wait, 2 seconds per statement and 5 seconds idle in a transaction. This gives the server time to cancel a blocked query before the driver deadline. A driver timeout alone cannot confirm cancellation. These settings do not change the listener session.
 
 After an unconfirmed COMMIT the simulator checks the persisted deadline under lock on a new connection. An administrator receives a service error on uncertainty. Check the match history before submitting again. A new manual request after the cooldown can produce another ball because there is no request idempotency key.
 
@@ -64,7 +64,9 @@ The versioned checkpoint in `matches.scorecard` holds the active game and genera
 
 The final delivery keeps its own game, innings, participants and score. Each completed innings adds a single pending summary with its final sequence. The nullable `games.scorecard` column preserves the completed cards after the match advances. A finished game also records its result and end sequence. The same transaction prepares the next game with an incremented seed and start sequence, leaving its first delivery for the next tick.
 
-The dedicated simulator awaits each attempt before scheduling another. An automatic attempt must be due under the lock, so a competing process sees the new deadline. Up to 500 ms of lateness keeps the original 2,500 ms cadence. A longer interruption schedules from the resumed delivery without catch-up. Manual play requires at least one second since any ball and moves the deadline to 2,500 ms after the new ball. The loop subtracts elapsed work, retries failures with backoff from 250 to 2,500 ms and drains in-flight work on shutdown. The separate status check reads committed progress against the database clock. A missing delivery or a gap over three seconds flags a stall.
+The dedicated simulator awaits each attempt before scheduling another. An automatic attempt must be due under the lock, so a competing process sees the new deadline. Up to 500 ms of lateness keeps the original 2,500 ms cadence. A longer interruption schedules from the resumed delivery without catch-up. Manual play requires at least one second since any ball and moves the deadline to 2,500 ms after the new ball. The loop subtracts time since the locked clock read so it does not subtract the preceding queue or lock wait twice. The dedicated pool allows 250 ms to acquire a connection. Automatic writes limit lock waits to 180 ms and statements to one second. Timeouts start with a 40 ms retry delay. Other failures start at 250 ms and both back off exponentially. Shutdown drains in-flight work. The separate status check reads committed progress against the database clock. A missing delivery or a gap over three seconds flags a stall.
+
+The production standby checks the same database deadline 125 ms later on each cycle. It can take over after a stalled or killed process without waiting for container startup. It executes the identical locked transaction and cannot award a second ball for the same deadline. The extra session and checkpoint read are the cost of covering a single process loss. Both processes still depend on the host and PostgreSQL. There is no change to the target cadence or planned inference count. Checkpoint validation remains complete because restoration took a small fraction of the 500 ms margin.
 
 ## Match reads
 

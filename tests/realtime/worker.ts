@@ -21,6 +21,11 @@ async function launch(options: Setup) {
   const config = { ...fixture, namespace: schema, redisUrl }
   const search = '-c search_path=' + schema
   if (role === 'publisher') {
+    if (options.parked) {
+      // Import the worker before prefill without publishing the fixture as live traffic.
+      process.send!({ pid: process.pid })
+      await new Promise((resolve) => process.once('message', resolve))
+    }
     const pool = openPool(config, 3)
     pool.options.options = search
     await verifyDatabase(pool)
@@ -36,7 +41,7 @@ async function launch(options: Setup) {
       await publisher.close()
       await pool.end()
     })
-    process.send!({ pid: process.pid })
+    process.send!(options.parked ? publisher.status() : { pid: process.pid })
     return
   }
   const storage = await testStorage(schema, redisUrl, role)

@@ -44,20 +44,23 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
   let views: Awaited<ReturnType<typeof viewers>> | undefined
   let load: Awaited<ReturnType<typeof predictionLoad>> | undefined
   try {
-    await prefill(c.db, since)
-    await c.pool.query('UPDATE matches SET publish_after=latest_seq')
-    const prefilled = clock()
     const ask = process.argv.find((a) => a.startsWith('--ask='))?.slice(6)
     assert(ask === undefined || ask === 'normal' || ask === 'slow' || ask === 'failed')
     const options = ask ? ({ chat, ask } as const) : { chat }
     const [a, b, publisher] = await Promise.all([
       c.worker('A', options),
       c.worker('B', options),
-      c.worker('publisher'),
+      c.worker('publisher', { parked: true }),
     ])
     assert.notEqual(a.pid, b.pid)
     assert.notEqual(a.origin, b.origin)
     const hubs = [a, b]
+    const tokens = await c.players(50)
+    const warming = clock()
+    await prefill(c.db, since)
+    const prefilled = clock()
+    await c.pool.query('UPDATE matches SET publish_after=latest_seq')
+    await publisher.status('start')
     const groups = await Promise.all(hubs.map((h) => c.connect(h.origin, since, 25)))
     await eventually(async () => (await publisher.status()).ready)
     for (const h of hubs) {
@@ -71,7 +74,6 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
         writer: process.pid,
       }),
     )
-    const tokens = await c.players(50)
     for (const hub of hubs) {
       const sent = clock()
       const reply = await hub.status('start')
@@ -195,7 +197,8 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     }
     console.log(
       JSON.stringify({
-        prefillMs: prefilled - started,
+        warmupMs: warming - started,
+        prefillMs: prefilled - warming,
         startupMs: ready - prefilled,
         beats: beats.map((beat, i) => {
           const previous = beats[i - 1]
@@ -257,6 +260,7 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
           hints: statuses[i]!.redisHints,
           ...part.report,
         })),
+        persistedMs: distribution(beats.slice(1).map((b, i) => b.db - beats[i]!.db)),
         intervalMs: distribution(intervals),
         commitBracketMs: distribution(commits.map((t) => t.ack - t.before)),
         errors,
@@ -291,6 +295,7 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
         (s) => s.active === 25 && s.redisHints === count && s.matches.demo?.dispatched === through,
       ),
     )
+    assert(beats.every((b, i) => (i ? b.db - beats[i - 1]!.db <= 3000 : b.late <= 500)))
     assert(intervals.every((t) => t > 0 && t <= 3000))
   } finally {
     views?.stop()

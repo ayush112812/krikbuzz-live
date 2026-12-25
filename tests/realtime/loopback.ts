@@ -32,12 +32,12 @@ export async function withLoopbackApi(
   }
 }
 
-export async function prefill(db: NodePgDatabase, since: number) {
+export async function prefill(db: NodePgDatabase, since: number, previous = 0) {
   for (let seq = 1; seq <= since; seq++) {
     await db.execute(sql`UPDATE matches SET next_due_at = clock_timestamp() WHERE id = 'demo'`)
     const result = await advanceMatch(db, 'demo', 'auto')
     assert.equal(result.kind, 'committed')
-    assert.equal(result.seq, seq)
+    assert.equal(result.seq, previous + seq)
   }
 }
 

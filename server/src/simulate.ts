@@ -26,7 +26,7 @@ export async function simulatorStatus(db: NodePgDatabase) {
 }
 
 async function start() {
-  const pool = openPool(readStorageConfig(process.env), 1)
+  const pool = openPool(readStorageConfig(process.env), 1, true)
   const db = drizzle(pool)
   const stop = new AbortController()
   const shutdown = () => stop.abort()
@@ -39,11 +39,15 @@ async function start() {
       if (status.simulator !== 'current') process.exitCode = 1
       return
     }
-    await runSimulator(async () => {
-      const result = await advanceMatch(db, 'demo', 'auto')
-      if (result.kind === 'committed') markProgress()
-      return result
-    }, stop.signal)
+    await runSimulator(
+      async () => {
+        const result = await advanceMatch(db, 'demo', 'auto')
+        if (result.kind === 'committed' || result.kind === 'waiting') markProgress()
+        return result
+      },
+      stop.signal,
+      { standby: process.argv[2] === '--standby', trace: process.env.SIMULATOR_TRACE === 'yes' },
+    )
   } finally {
     process.off('SIGINT', shutdown)
     process.off('SIGTERM', shutdown)
