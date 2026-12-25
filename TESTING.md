@@ -105,6 +105,27 @@ Local trials with Node 24.24.0 used the equivalent direct `node --import tsx tes
 
 All 2,500 ball receipts in each trial matched with no gaps, duplicates, inversions or receipts reaching one second. Both success trials completed 50 lines. The failure trial left 50 pending jobs. The slow trial's maximum was 20.46 ms higher than the reference. These results establish neither sustained worker throughput under real quotas nor timing on the deployed link. Initial fixtures exposed awkward wording for multiple extras. The validator and generated vocabulary now keep the quantity beside the extra type.
 
+### Regression checks on `effa8ab`
+
+An isolated repeat of `npm.cmd run test:distributed -- --stable --commentary=slow` on the committed code matched all 2,500 deliveries and 2,500 updates. The 50 fake calls took 3,407 ms at the median, with a 3,415 ms maximum. The maximum receipt latency was 9.59 ms above the new disabled control. It was 8.93 ms below the previous checkout's control. This spread does not establish a causal effect or a production latency guarantee.
+
+| Local run                     | Steady receipts | Median |   p95 |   p99 |   Max | Max interval |
+| ----------------------------- | --------------: | -----: | ----: | ----: | ----: | -----------: |
+| `test:distributed` (disabled) |           2,500 |  10.26 | 17.55 | 34.28 | 36.54 |      2519.98 |
+| Slow commentary repeat        |           2,500 |  10.33 | 24.07 | 43.30 | 46.13 |      2524.48 |
+| `test:predictions`            |           2,500 |  11.09 | 17.35 | 29.40 | 31.98 |      2520.79 |
+| `test:viewers`                |           2,500 |  12.37 | 21.94 | 25.92 | 28.87 |      2521.43 |
+| `test:combined`               |           2,500 |  14.36 | 23.32 | 43.35 | 45.81 |      2518.23 |
+| Local Caddy and TLS, disabled |           2,500 |     15 |    23 |    28 |    30 |         2509 |
+
+The direct runs use the commit brackets described above. The TLS rehearsal uses the generation timestamps from HTTP history. All listed steady receipts matched and stayed below one second. The separate distributed recovery phase matched all 2,164 receipts, including 135 replays. The first Redis outage matched 30 deliveries. Six subscribers received the commentary during a second outage. Both hubs replayed it after recovery. Combined traffic included 450 predictions, 294 fixture reviews and 14,050 matching chat receipts.
+
+Lint, formatting, type checks, build and Compose configuration checks passed. On Windows, `npm.cmd test` passed 148 unit and four contract cases, `test:integration` passed 116 and `test:e2e` passed 41 in Edge. Hosted CI also passed with Chromium. The two-process budget test admitted one of two simultaneous reviews, admitted two commentary calls and stopped the next claim. The scored pick and leaderboard remained identical.
+
+`test:cricket` covered 240,136 deliveries in 1,000 games. `test:persistence` replayed 1,218 from five games. `test:timing` had a 2,519.00 ms maximum across 30 intervals. `test:live` started 3,137 ms late against the initial fixture deadline, resumed after 3, replayed through 5 and received 6 next. Startup delay is separate from the steady intervals. `test:ws50` matched all 1,500 steady receipts with a maximum of 22.10 ms. `test:mixed` matched 1,643 receipts with 12 replays and a maximum interval of 2,525.65 ms.
+
+`test:production` used temporary local volumes and loopback TLS. Applying all six migrations and repeating startup passed. The packaged worker stayed disabled and its status check left zero reservations. Each API served 25 WSS clients. Ten returning clients replayed 60 balls with a maximum catch-up of 56.74 ms. The other 340 live receipts matched. Recovery cleared two pending publications in 1,657 ms from Redis restart. Restoring a 45,072-byte dump preserved sequence 84 and the simulator reached 87. No public link or real inference was involved.
+
 ### One authorized commentary check
 
 Only after separate approval for **one** Groq request, use a fresh PowerShell 7 session in the project root. Use Node 24, installed dependencies, a migrated local development database and the same limits as the other processes. Confirm the selected model, remaining allowance and provider billing settings. Keep continuous inference and moderation off. Do not store opt-in flags or the key in the command history.
