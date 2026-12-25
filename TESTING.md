@@ -51,6 +51,35 @@ npm.cmd run test:combined -- --ask=slow
 
 Each stable window compares 50 clients against the database across deliveries 218–267. Ask modes alternate nine requests between hubs at six-delivery intervals. Each successful reply must match the original sequence and participants. The failed fixture must produce nine 503 responses. Test budgets allow this synthetic rate, while the same Redis and database admission paths remain active. The combined run also exercises predictions, rankings, reconnects and chat.
 
+### Local Ask results on 25 December 2026
+
+Windows, Node 24.24.0, npm 11.21.3 and Edge. Formatting, lint, type checks, build and Compose validation passed. The 453 passing tests comprise 270 unit, four contract, 134 integration and 45 browser tests. Of these, 122 unit, 18 integration and four browser cases cover Ask. The focused command also passed all 140 server cases on `d559997`. A fresh 1,000-game cricket run covered 240,136 deliveries.
+
+In a hand-scored fixture at game 1, innings 1, sequence 9, P. Das led with 14 off six, Coast had 25/2 in 1.1 overs, and the single wide cost two runs (#1). P. Das and I. Bose shared the sixes lead (#3 and #9). The planner fixtures supply decisions separately from the expected figures. In a separate test, two concurrent questions retained sequence 1 as play advanced to sequence 90. A missing supporting row caused a 503.
+
+The delayed-response browser test initially failed to inject its wrong-match payload. A persistent route now verifies that payload before checking its rejection. The initial 1% daily allocation provided just 2,000 tokens and correctly denied a plan of roughly 3,480 tokens. A separate 4,000-token allocation at the same percentage admitted it.
+
+The direct measurements below use milliseconds from immediately before COMMIT to receipt. Intervals use consecutive commit acknowledgements. The first four runs measured the working tree before final validation and evidence edits. Combined traffic exercised the final implementation. The isolated TLS rehearsal on `d559997` uses generation timestamps from HTTP history for latency and intervals. Each row matched 2,500 of 2,500 steady receipts with zero missing, duplicate or out-of-order deliveries.
+
+| Workload                    | Median |   p95 |   p99 |   Max | Max interval | Ask failed / sent |  Ask median / p95 |
+| --------------------------- | -----: | ----: | ----: | ----: | -----------: | ----------------: | ----------------: |
+| AI disabled                 |  10.64 | 17.72 | 28.86 | 31.76 |      2519.92 |                 — |                 — |
+| 125 ms planner              |  10.24 | 17.59 | 61.96 | 64.82 |      2520.03 |               0/9 |   176.24 / 287.92 |
+| 3,400 ms planner            |  10.23 | 18.38 | 40.87 | 43.17 |      2525.38 |               0/9 | 3441.46 / 3530.72 |
+| Injected failure            |  10.83 | 17.25 | 53.18 | 58.06 |      2521.68 |  9/9 expected 503 |   161.27 / 252.84 |
+| Combined + 3,400 ms planner |  14.15 | 23.51 | 53.92 | 57.68 |      2524.95 |               0/9 | 3447.51 / 3525.93 |
+| Loopback TLS, AI disabled   |     15 |    25 |    44 |    50 |         2509 |                 — |                 — |
+
+Direct runs recorded no PostgreSQL timeouts. Each hub used up to five connections including its dedicated live connection. Peak busy connections by row were 3, 4, 4, 3 and 5. The first four runs had at most one waiter per hub and a maximum acquisition time of 19.32 ms. Under combined load, both pools reached 22 waiters and acquisition took up to 163.56 ms.
+
+The simulator started 2,986, 4,161, 2,219, 3,557 and 2,753 ms late respectively against the prefilled fixture deadline. Startup is separate from the steady intervals. Distributed recovery matched 2,164 receipts including 135 replays. All 30 receipts matched during the Redis interruption. The backlog peaked at three and drained 2,505 ms after restart.
+
+Combined traffic included 450 prediction posts and 294 chat reviews. The fixture accepted 281, blocked nine and timed out four as intended. All 14,050 expected chat receipts matched.
+
+Both TLS hubs served 25 clients. Ten reconnects replayed 60 deliveries with a maximum catch-up of 59.73 ms. All 340 additional live receipts matched. The packaged route returned 503 for a supported question with planning disabled and 200 for an unsupported forecast, leaving zero AI reservations. Redis recovery cleared two queued publications in 1,638 ms. Restoring the 45,077-byte backup on a fresh volume preserved sequence 84 and play advanced to 87.
+
+Compared with the earlier `effa8ab` control, combined and TLS runs, maximum latency moved from 36.54 to 31.76 ms, 45.81 to 57.68 ms and 30 to 50 ms respectively. These are single local trials and the mixed traffic differs. With nine questions per mode, Ask p95 is also its maximum. The fixtures measure isolation and failure handling. Real Groq accuracy, token usage, latency, capacity and deployed delivery times remain unverified.
+
 ### Separately authorized Ask smoke check
 
 Only after approval for one real request, use a fresh PowerShell 7 session in the repository root with Node 24, installed dependencies and a migrated local development database. Confirm remaining provider quota, billing and the same shared limits used by local services. Leave workers off. This command uses an in-memory synthetic game and stores usage in the local application ledger. It reads local connection and budget settings only after checking the temporary permission, key and limits. It rejects production and CI.
