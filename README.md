@@ -60,7 +60,7 @@ To verify manual play, create a local admin as described above. In an API client
 
 ## Predict an over
 
-Open **Predict** to see the batting team, innings, upcoming over and live ranks. Log in, select a run range and choose **Confirm prediction**. Your pick stays visible while the over is in play. When it ends, check the actual runs, points and your rank. **Live** returns to the scorecard and ball feed.
+Open **Predict** to see the batting team, innings, upcoming over and live ranks. Log in, select a run range and choose **Confirm prediction**. Your pick stays visible while the over is in play. When it ends, check the actual runs, points and your rank. **Live** returns to the current over, players and ball feed. **Scorecard** shows the full batting and bowling tables for each innings of this game, extras and fall of wickets. Select a completed innings to keep reading it while the chase continues.
 
 Read `predictionWindow` from the match. During play it identifies the following over. Between overs it identifies the one about to start. The first delivery locks an over, even a wide or no-ball. While over 20 is in play, wait for the next innings.
 
@@ -110,7 +110,7 @@ Run `npm.cmd run commentary -- --status` after migration to see queue counts and
 
 ## Innings recaps
 
-Expand **Innings recaps** below the players. Each completed innings retains its score and final delivery number. When generation succeeds, the recap includes a narrative and exactly three highlights with delivery references. Pending, delayed and unavailable labels indicate incomplete AI work. Earlier games remain accessible after rollover.
+Open **Scorecard** to read **Innings recaps**, or expand the same section on **Live**. Each completed innings retains its score and final delivery number. When generation succeeds, the recap includes a narrative and exactly three highlights with delivery references. Pending, delayed and unavailable labels indicate incomplete AI work. Earlier games remain accessible after rollover.
 
 `GET /api/matches/demo/summaries` returns up to eight innings, newest first. Pass `?before=<finalSeq>` for the previous page. A distinct `innings_summary` WebSocket event carries a completed or failed job. Refresh the page of recaps on reconnect. No read triggers inference.
 
@@ -137,3 +137,5 @@ Codex implemented commentary, recovery, feed updates and the fake-provider tests
 Codex implemented the Ask planner, server calculations, mobile view and verification fixtures. A small daily share exposed a reservation problem. Ask now has explicit minute limits and tests for insufficient daily budgets. Fixture results cannot establish live planning accuracy.
 
 Codex implemented recap ownership, scoring checks, structured generation, live updates, mobile views and AI evaluation fixtures. Load testing exposed an overly broad database projection. A scoreless chase needed another verified observation. Tests now exercise both. The owner separately ran [one real Groq check for each feature](TESTING.md#owner-run-groq-checks) on synthetic fixtures. These isolated successes leave broader quality and throughput open.
+
+Codex implemented the five match views and shared scoring calculation. Comparing the mobile screens showed that the newest ball was below the fold. The match header now shows the recorded outcome immediately. A 270-delivery fixture compares the detailed cards against server snapshots across innings and game changes.

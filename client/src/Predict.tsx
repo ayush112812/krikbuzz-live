@@ -20,6 +20,7 @@ type Props = AccountActions & {
   match: Match
   event: LeaderboardEvent | null
   connection: number
+  active: boolean
   connected: boolean
 }
 const path = '/api/matches/demo/'
@@ -92,7 +93,7 @@ function Results({ picks, gameId }: { picks: Prediction[]; gameId: number }) {
   const latest = picks.filter((p) => p.status !== 'pending').slice(0, 2)
   const voided = latest.find((p) => p.status === 'void')
   return (
-    <div aria-live="polite" className="text-sm">
+    <div aria-live="polite" aria-atomic="true" className="text-sm">
       {picks
         .filter((p) => p.status === 'pending')
         .map((p) => (
@@ -125,6 +126,7 @@ function Results({ picks, gameId }: { picks: Prediction[]; gameId: number }) {
 
 export function Predict({
   match,
+  active,
   connected,
   connection,
   event,
@@ -261,7 +263,7 @@ export function Predict({
       ? { ...board, through: event.through, leaderboard: event.leaderboard }
       : board
   return (
-    <section aria-label="Predictions" className="predict-panel self-start">
+    <section hidden={!active} aria-label="Predictions" className="predict-panel self-start">
       <div className="border-b border-slate-200 p-4 sm:p-6">
         <p className="text-xs font-bold tracking-wider text-emerald-800 uppercase">
           Game {gameId} · Innings {score.innings} · {score.battingTeam}
@@ -276,7 +278,7 @@ export function Predict({
         ) : (
           <form onSubmit={submit} aria-busy={pending}>
             <p className="mt-1 text-sm text-slate-600">
-              Extras count. Picks close on the first delivery.
+              Extras count. The first delivery locks your pick, even a wide.
             </p>
             <fieldset
               className="my-4 grid grid-cols-3 gap-2"
@@ -296,7 +298,10 @@ export function Predict({
                       setNotice('')
                     }}
                   />
-                  <span>{bucket}</span>
+                  <span>
+                    {bucket}
+                    {(accepted?.bucket ?? selected) === bucket && <b aria-hidden="true"> ✓</b>}
+                  </span>
                 </label>
               ))}
             </fieldset>

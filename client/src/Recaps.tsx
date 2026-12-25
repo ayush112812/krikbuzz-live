@@ -12,18 +12,26 @@ export function Recaps({
   innings,
   update,
   through,
+  expanded,
+  visible: shown,
 }: {
   connection: number
   gameId: number
   innings: number
   update: InningsSummary | null
+  visible: boolean
+  expanded: boolean
   through: number
 }) {
   const [page, setPage] = useState<InningsSummary[]>([])
   const [before, older] = useState<number>()
+  const [open, setOpen] = useState(false)
+  const active = shown && (expanded || open)
+  const [loading, setLoading] = useState(true)
   const [error, fail] = useState(false)
   const [reload, retry] = useState(0)
   useEffect(() => {
+    if (!active || !connection) return
     const controller = new AbortController()
     const { signal } = controller
     let loading = false
@@ -44,25 +52,36 @@ export function Recaps({
       } catch {
         if (!signal.aborted) fail(true)
       } finally {
+        if (!signal.aborted) setLoading(false)
         loading = false
       }
     }
-    void read()
+    queueMicrotask(() => {
+      if (!signal.aborted) void read()
+    })
     const timer = setInterval(read, 30000)
     return () => {
       controller.abort()
       clearInterval(timer)
     }
-  }, [gameId, innings, connection, before, reload, update])
-  const merged = page.map((s) => (s.finalSeq === update?.finalSeq ? update : s))
+  }, [active, gameId, innings, connection, before, reload, update])
+  const merged = page.map((s) =>
+    s.finalSeq === update?.finalSeq && s.gameId === update.gameId && s.innings === update.innings
+      ? update
+      : s,
+  )
   if (update && !before && !merged.some((s) => s.finalSeq === update.finalSeq)) merged.push(update)
   const visible = merged
     .filter((s) => s.finalSeq <= through)
     .sort((a, b) => b.finalSeq - a.finalSeq)
     .slice(0, 8)
-  return (
-    <details className="mt-4 rounded-xl border border-emerald-900/15 bg-white px-4 text-sm text-slate-800">
-      <summary className="cursor-pointer py-4 font-bold text-emerald-900">Innings recaps</summary>
+  const content = (
+    <>
+      {loading && !error && !visible.length && (
+        <p role="status" className="pb-4">
+          Loading recaps…
+        </p>
+      )}
       {error && (
         <p role="status">
           Couldn’t refresh recaps.{' '}
@@ -71,7 +90,7 @@ export function Recaps({
           </button>
         </p>
       )}
-      {!error && !visible.length && (
+      {!loading && !error && !visible.length && (
         <p className="pb-4">
           {before ? 'No earlier innings.' : 'Recaps appear after each innings.'}
         </p>
@@ -88,7 +107,8 @@ export function Recaps({
             <>
               <p className="mb-2 font-semibold text-emerald-800">AI summary</p>
               <p>{s.summary}</p>
-              <ol aria-label="Three highlights" className="mt-3 list-decimal space-y-2 pl-5">
+              <h4 className="mt-3 font-bold">Three highlights</h4>
+              <ol aria-label="Three highlights" className="highlights">
                 {s.highlights.map((h) => (
                   <li key={h.text}>
                     {h.text}{' '}
@@ -109,6 +129,7 @@ export function Recaps({
         <button
           className="min-h-11 pr-4 font-semibold underline"
           onClick={() => {
+            setLoading(true)
             setPage([])
             older(undefined)
           }}
@@ -120,6 +141,7 @@ export function Recaps({
         <button
           className="min-h-11 font-semibold underline"
           onClick={() => {
+            setLoading(true)
             setPage([])
             older(visible.at(-1)!.finalSeq)
           }}
@@ -127,6 +149,19 @@ export function Recaps({
           Earlier innings
         </button>
       )}
+    </>
+  )
+  return expanded ? (
+    <section className="recaps" aria-label="Innings recaps">
+      <h2 tabIndex={-1} id="recap-title">
+        Innings recaps
+      </h2>
+      {content}
+    </section>
+  ) : (
+    <details className="recaps" open={open} onToggle={(e) => setOpen(e.currentTarget.open)}>
+      <summary>Innings recaps</summary>
+      {open && content}
     </details>
   )
 }

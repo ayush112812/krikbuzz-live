@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type FormEvent } from 'react'
+import { memo, useEffect, useRef, useState, type FormEvent } from 'react'
 import { askResponse, questionLimit, type AskResponse } from '@krikbuzz/shared'
 
 const suggestions = [
@@ -57,7 +57,7 @@ function Answer({ result, question }: { result: AskResponse; question: string })
   )
 }
 
-export function Ask({
+export const Ask = memo(function Ask({
   active,
   connected,
   matchId,
@@ -135,7 +135,7 @@ export function Ask({
   return (
     <section
       hidden={!active}
-      className="predict-panel self-start p-4 sm:p-6"
+      className="predict-panel ask-panel self-start p-4 sm:p-6"
       aria-labelledby="ask-title"
     >
       <h2 id="ask-title" className="text-xl font-bold">
@@ -145,14 +145,16 @@ export function Ask({
         Ask about recorded play in this game. Leave out personal details.
       </p>
       <form className="mt-4" onSubmit={submit} aria-busy={!!pending}>
-        <label htmlFor="question">Your question</label>
+        <label className="text-sm font-bold" htmlFor="question">
+          Your question
+        </label>
         <input
           ref={input}
           id="question"
           type="text"
           autoComplete="off"
           enterKeyHint="send"
-          placeholder="How many wickets fell?"
+          placeholder="Who hit the last six?"
           maxLength={questionLimit}
           value={draft}
           onChange={(e) => {
@@ -179,7 +181,7 @@ export function Ask({
         {result && <Answer {...result} />}
       </div>
       <h3 className="mt-5 text-sm font-semibold text-slate-600">Try a question</h3>
-      <div className="mt-2 flex flex-wrap gap-2">
+      <div className="suggestions">
         {suggestions.map((q) => (
           <button
             key={q}
@@ -190,10 +192,10 @@ export function Ask({
               input.current?.focus()
             }}
           >
-            {q}
+            {q} <span aria-hidden="true">↗</span>
           </button>
         ))}
       </div>
     </section>
   )
-}
+})

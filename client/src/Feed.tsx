@@ -5,7 +5,7 @@ import type { PublicBall } from '@krikbuzz/shared'
 import type { Match } from './live.js'
 
 const extras = { wide: 'wide', noBall: 'no-ball', bye: 'bye', legBye: 'leg bye' }
-const dismissals = { runOut: 'run out', lbw: 'lbw', bowled: 'bowled', caught: 'caught' }
+export const dismissals = { runOut: 'run out', lbw: 'lbw', bowled: 'bowled', caught: 'caught' }
 
 export function outcomeLabel(ball: PublicBall) {
   if (ball.wicketType) return 'Wicket · ' + ball.dismissedPlayer + ' ' + dismissals[ball.wicketType]
@@ -21,7 +21,12 @@ export function outcomeLabel(ball: PublicBall) {
 export function Outcome({ ball }: { ball: PublicBall }) {
   const kind = ball.isWicket ? 'wicket' : ball.extrasType ? 'extra' : (ball.boundaryType ?? '')
   return (
-    <span className={'marker ' + kind} title={outcomeLabel(ball)}>
+    <span
+      className={'marker ' + kind}
+      title={outcomeLabel(ball)}
+      role="img"
+      aria-label={outcomeLabel(ball)}
+    >
       {ball.eventLabel}
     </span>
   )
@@ -42,6 +47,9 @@ export function Line({ ball, commentary }: LineProps) {
       {ready ? (
         <>
           <span className="sr-only">AI commentary. </span>
+          <b aria-hidden="true" className="ai-label">
+            AI
+          </b>
           {ready}
         </>
       ) : current.commentaryStatus === 'failed' ? (
@@ -57,18 +65,23 @@ const Entry = memo(function Entry({ ball, commentary }: LineProps) {
   const { score } = ball
   return (
     <li className="delivery" value={ball.seq}>
-      <span className="text-center text-sm font-semibold text-slate-600">{ball.overs}</span>
+      <span className="stamp">
+        {ball.overs}
+        <small>#{ball.seq}</small>
+      </span>
       <Outcome ball={ball} />
       <div className="[overflow-wrap:anywhere]">
-        <p className="font-semibold">{outcomeLabel(ball)}</p>
+        <p className="font-bold">{outcomeLabel(ball)}</p>
         <p className="text-[0.8125rem] text-slate-600">
           {ball.bowler} to {ball.batter}
+          {!ball.isLegal && <strong> · Extra delivery</strong>}
+          {ball.freeHit && <strong> · Free hit</strong>}
         </p>
         {ball.inningsEnded && (
           <p className="text-xs font-bold text-emerald-800">End of innings {ball.innings}</p>
         )}
       </div>
-      <span className="text-sm font-semibold">
+      <span className="text-sm font-bold">
         {score.runs}/{score.wickets}
       </span>
       <Line ball={ball} commentary={commentary} />
@@ -76,7 +89,13 @@ const Entry = memo(function Entry({ ball, commentary }: LineProps) {
   )
 })
 
-export function Feed({ match, commentary }: { match: Match; commentary: CommentaryStore }) {
+export const Feed = memo(function Feed({
+  match,
+  commentary,
+}: {
+  match: Match
+  commentary: CommentaryStore
+}) {
   const [paused, setPaused] = useState<Match | null>(null)
   const list = useRef<HTMLOListElement>(null)
   const { recent, score } = paused ?? match
@@ -90,7 +109,13 @@ export function Feed({ match, commentary }: { match: Match; commentary: Commenta
     <section className="feed" aria-labelledby="feed-title">
       <div className="feed-header">
         <h2 id="feed-title" className="text-lg font-bold tracking-tight">
-          Ball by ball
+          {paused ? (
+            <span className="paused-count">
+              Feed paused · Game {score.gameId} · {match.seq - paused.seq} new
+            </span>
+          ) : (
+            'Ball by ball'
+          )}
         </h2>
         <button
           className="flex min-h-11 items-center gap-1.5 text-sm font-semibold text-emerald-800 hover:underline"
@@ -102,17 +127,13 @@ export function Feed({ match, commentary }: { match: Match; commentary: Commenta
           {paused ? 'Show latest' : 'Pause feed'}
         </button>
       </div>
-      {paused && (
-        <p className="bg-amber-100 px-4 py-2 text-sm text-amber-950">
-          Feed paused · Game {score.gameId} · {match.seq - paused.seq} new
-        </p>
-      )}
+
       {recent.length ? (
         <ol
           reversed
           ref={list}
           tabIndex={0}
-          className="deliveries"
+          className={paused ? 'deliveries paused' : 'deliveries'}
           aria-label="Recent deliveries"
           onScroll={(event) => {
             // Freeze the reading window only. The score and resume cursor keep advancing.
@@ -130,4 +151,4 @@ export function Feed({ match, commentary }: { match: Match; commentary: Commenta
       )}
     </section>
   )
-}
+})

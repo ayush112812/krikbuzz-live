@@ -67,26 +67,24 @@ function App() {
   const dialog = useRef<HTMLDialogElement>(null)
   const [session, setSession] = useState<ActiveSession | null>(null)
   const expire = useCallback(() => setSession(null), [])
-  const openAccount = () => dialog.current?.showModal()
+  const openAccount = useCallback(() => dialog.current?.showModal(), [])
   return (
     <>
-      <header className="border-b border-black/10 bg-white">
-        <div className="page flex items-center justify-between py-2 sm:py-3">
-          <div className="flex items-center gap-2 text-xl font-black tracking-tight text-emerald-950 italic sm:text-2xl">
+      <header className="mast">
+        <div className="page flex items-center justify-between">
+          <div className="brand">
             <svg aria-hidden="true" width="31" height="31" viewBox="0 0 40 40" fill="none">
-              <circle cx="20" cy="20" r="20" fill="#04483d" />
-              <g transform="rotate(35 20 20)" stroke="#d7fa98">
+              <circle cx="20" cy="20" r="20" fill="#d6fc76" />
+              <g transform="rotate(35 20 20)" stroke="#082934">
                 <path d="M20 0v40" strokeWidth="2" />
                 <path d="M16 1v38M24 1v38" strokeDasharray="2 2" />
               </g>
             </svg>
-            Krikbuzz Live
+            <span>
+              Krikbuzz <em>Live</em>
+            </span>
           </div>
-          <button
-            className="flex min-h-11 items-center gap-1.5 rounded-full border border-black/15 px-3 text-sm font-semibold hover:bg-emerald-50 sm:px-4"
-            aria-haspopup="dialog"
-            onClick={openAccount}
-          >
+          <button className="account" aria-haspopup="dialog" onClick={openAccount}>
             <svg
               aria-hidden="true"
               width="18"

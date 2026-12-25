@@ -1,153 +1,133 @@
-import type { LiveScore, PublicBall } from '@krikbuzz/shared'
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Chat } from './Chat.js'
 import { Ask } from './Ask.js'
 import { Recaps } from './Recaps.js'
 import { Ground } from './Ground.js'
+import { Figures, Scorecard } from './Scorecard.js'
 import { useLiveMatch, type Match } from './live.js'
-import { Feed, Outcome, Line } from './Feed.js'
+import { Feed, Outcome, Line, outcomeLabel } from './Feed.js'
 import { Predict, type AccountActions } from './Predict.js'
 
-function ThisOver({ match: { score, recent } }: { match: Match }) {
-  const balls = recent.filter((b) => b.innings === score.innings && b.over === score.currentOver)
-  const remaining = 6 - balls.filter((b) => b.isLegal).length
-  return (
-    <div className="over-row">
-      <div>
-        <h2 className="font-semibold">Over {score.currentOver}</h2>
-        {score.freeHit && <p className="text-xs font-semibold text-lime-200">Free hit</p>}
-      </div>
-      <ol className="flex flex-wrap gap-1.5" aria-label="This over">
-        {balls.map((ball) => (
-          <li key={ball.seq}>
-            <Outcome ball={ball} />
-          </li>
-        ))}
-        {Array.from({ length: remaining }, (_, index) => (
-          <li key={'next' + index} aria-hidden="true" className="marker empty" />
-        ))}
-      </ol>
-    </div>
-  )
+const views = ['Live', 'Scorecard', 'Predict', 'Chat', 'Ask'] as const
+type View = (typeof views)[number]
+const icons = {
+  Live: 'M2 12h5l3-8 4 16 3-8h5',
+  Scorecard: 'M3 4h18v16H3z M3 9h18M3 14h18M10 9v11',
+  Predict: 'M20 12a8 8 0 1 1-8-8M16 12a4 4 0 1 1-4-4M12 12l9-9m-4 0v4h4',
+  Chat: 'M4 4h16a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H10l-6 4v-4H3V5a1 1 0 0 1 1-1z M8 9h8M8 13h5',
+  Ask: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0M9 9a3 3 0 1 1 4 3c-1 .4-1 1-1 2m0 3v.2',
 }
-
-function Summary({ match }: { match: Match }) {
-  const { score } = match
+const Summary = memo(function Summary({ match, phase }: { match: Match; phase: string }) {
+  const { score, recent, title, finalBall } = match
+  const ball = recent.at(-1) ?? finalBall
   return (
-    <section className="score-box" aria-label="Score">
-      <div className="relative isolate overflow-hidden px-4 pt-5 pb-5 sm:p-6">
+    <div className="score-box">
+      <div className="page stage">
         <Ground />
-        <h2 className="flex items-center gap-2 text-xl font-bold tracking-tight">
-          {score.battingTeam}
-          <span className="border-l border-emerald-100/40 pl-2 text-sm font-medium tracking-normal text-emerald-50/90">
-            {score.innings === 1 ? '1st' : '2nd'} innings
-          </span>
-        </h2>
-        <div className="mt-1 flex flex-wrap items-baseline gap-x-3">
-          <strong
-            className="score"
-            aria-label={score.runs + ' runs for ' + score.wickets + ' wickets'}
+        <div className="match-heading">
+          <h1>{title}</h1>
+          <span>T20 · Game {score.gameId}</span>
+          <p
+            role="status"
+            aria-label="Match connection"
+            className={phase === 'Live' ? 'status live' : 'status'}
           >
-            {score.runs}/{score.wickets}
-          </strong>
-          <span className="text-base font-semibold">
-            <span className="text-xl font-bold">{score.overs}</span> ov
-          </span>
-        </div>
-        <p className="mt-2 text-sm font-medium text-emerald-50">
-          Run rate <strong className="ml-1 text-white">{score.runRate.toFixed(2)}</strong>
-        </p>
-      </div>
-      {score.target !== null && (
-        <div className="chase">
-          <p className="font-bold">
-            {score.runsNeeded} {score.runsNeeded === 1 ? 'run' : 'runs'} needed from{' '}
-            {score.ballsRemaining} {score.ballsRemaining === 1 ? 'ball' : 'balls'}
+            {phase}
           </p>
-          <p className="text-sm">
-            Target {score.target} <span aria-hidden="true">·</span> Required rate{' '}
-            {score.requiredRunRate?.toFixed(2)}
+        </div>
+        <section className="numbers" aria-label="Score">
+          <div className="score-line">
+            <h2>
+              {score.battingTeam}{' '}
+              <span>batting · {score.innings === 1 ? '1st' : '2nd'} innings</span>
+            </h2>
+            <div>
+              <strong
+                className="score"
+                aria-label={score.runs + ' runs for ' + score.wickets + ' wickets'}
+              >
+                {score.runs}/{score.wickets}
+              </strong>
+              <span>{score.overs} ov</span>
+            </div>
+          </div>
+          <div className="rates">
+            <span>
+              Run rate <b>{score.runRate.toFixed(2)}</b>
+            </span>
+            {score.target !== null && (
+              <>
+                <span>
+                  Target <b>{score.target}</b>
+                </span>
+                <span>
+                  Required rate <b>{score.requiredRunRate?.toFixed(2)}</b>
+                </span>
+              </>
+            )}
+          </div>
+          {score.target !== null && (
+            <p className="chase">
+              {score.runsNeeded} {score.runsNeeded === 1 ? 'run' : 'runs'} needed from{' '}
+              {score.ballsRemaining} {score.ballsRemaining === 1 ? 'ball' : 'balls'}
+            </p>
+          )}
+        </section>
+      </div>
+      {ball && (
+        <div className="ticker">
+          <p className="page">
+            <span>
+              {ball.gameEnded
+                ? 'Game ' + ball.gameId
+                : ball.inningsEnded
+                  ? 'Innings ' + ball.innings
+                  : 'Last ball'}
+            </span>
+            <Outcome key={ball.seq} ball={ball} />
+            <span>
+              <b>{outcomeLabel(ball)}</b> · {ball.bowler} to {ball.batter}
+              {ball.inningsEnded && ' · ' + ball.score.runs + '/' + ball.score.wickets}
+            </span>
           </p>
         </div>
       )}
-      <ThisOver match={match} />
-    </section>
+    </div>
   )
-}
+})
 
-function Players({ score }: { score: LiveScore }) {
-  const bowler = score.bowling
+const Crease = memo(function Crease({ match }: { match: Match }) {
+  const { score, recent, cards } = match
+  const balls = recent.filter((b) => b.innings === score.innings && b.over === score.currentOver)
+  const legal = balls.filter((b) => b.isLegal).length
+  const total = balls.reduce((n, b) => n + b.totalRuns, 0)
   return (
-    <section aria-label="At the crease" className="figures">
-      <table aria-label="Batting">
-        <thead>
-          <tr>
-            <th>Batter</th>
-            <th abbr="Runs">R</th>
-            <th abbr="Balls">B</th>
-            <th>4s</th>
-            <th>6s</th>
-            <th abbr="Strike rate">SR</th>
-          </tr>
-        </thead>
-        <tbody>
-          {score.batters.map((b) => (
-            <tr key={b.player}>
-              <th scope="row">
-                {b.player}
-                {b.player === score.striker && (
-                  <>
-                    <span aria-hidden="true" className="text-emerald-700">
-                      {' '}
-                      *
-                    </span>
-                    <span className="sr-only"> on strike</span>
-                  </>
-                )}
-              </th>
-              <td className="font-bold">{b.runs}</td>
-              <td>{b.ballsFaced}</td>
-              <td>{b.fours}</td>
-              <td>{b.sixes}</td>
-              <td>{b.strikeRate.toFixed(2)}</td>
-            </tr>
+    <section className="figures" aria-label="At the crease">
+      <div className="over-row">
+        <h2>
+          Over {score.currentOver} {score.freeHit && <strong>Free hit</strong>}
+        </h2>
+        <ol className="flex flex-wrap gap-1.5" aria-label="This over">
+          {balls.map((ball) => (
+            <li key={ball.seq}>
+              <Outcome ball={ball} />
+            </li>
           ))}
-        </tbody>
-      </table>
-      <table aria-label="Bowling">
-        <thead>
-          <tr>
-            <th>Bowler</th>
-            <th abbr="Overs">O</th>
-            <th abbr="Maidens">M</th>
-            <th abbr="Runs">R</th>
-            <th abbr="Wickets">W</th>
-            <th abbr="Economy">Econ</th>
-          </tr>
-        </thead>
-        <tbody>
-          <tr>
-            <th scope="row">{bowler.player}</th>
-            <td>{bowler.overs}</td>
-            <td>{bowler.maidens}</td>
-            <td>{bowler.runs}</td>
-            <td className="font-bold">{bowler.wickets}</td>
-            <td>{bowler.economy.toFixed(2)}</td>
-          </tr>
-        </tbody>
-      </table>
+          {Array.from({ length: 6 - legal }, (_, index) => (
+            <li key={'next' + index} aria-hidden="true" className="marker empty" />
+          ))}
+        </ol>
+        <div className="over-meta">
+          {legal}/6 legal · {balls.length} {balls.length === 1 ? 'attempt' : 'attempts'}{' '}
+          <b>
+            {total} {total === 1 ? 'run' : 'runs'}
+          </b>
+        </div>
+      </div>
+      <Figures card={cards.at(-1)!} />
     </section>
   )
-}
-
-function LastDelivery({ ball }: { ball: PublicBall }) {
-  return (
-    <p className="text-sm">
-      Final ball · {ball.bowler} to {ball.batter} · {ball.eventLabel} · {ball.score.runs}/
-      {ball.score.wickets}
-    </p>
-  )
-}
+})
 
 export function Scoreboard(account: AccountActions) {
   const {
@@ -162,30 +142,39 @@ export function Scoreboard(account: AccountActions) {
     commentary,
     recap,
   } = useLiveMatch()
-  const [view, setView] = useState<'Live' | 'Predict' | 'Chat' | 'Ask'>('Live')
-  const asking = view === 'Ask'
-  const predicting = view === 'Predict'
-  const chatting = view === 'Chat'
-  const [seen, setSeen] = useState<number | null>(null)
+  const [view, setView] = useState<View>('Live')
+  const [selection, select] = useState<{ gameId: number; innings: number | null }>()
+  const [visited, setVisited] = useState({ Chat: false, Predict: false })
+  const [seen, setSeen] = useState(0)
   const newest = Math.max(chatThrough, chat.at(-1)?.position ?? 0)
+  const chatting = view === 'Chat'
+  const predicting = view === 'Predict'
+  const detailed = view === 'Scorecard'
+  const connected = phase === 'Live' || phase === 'Waiting'
   useEffect(() => {
     if (chatting) setSeen(newest)
   }, [chatting, newest])
-  const live = phase === 'Live'
-  const summary = useRef<HTMLDivElement>(null)
+  const heading = useRef<HTMLDivElement>(null)
   const [compact, setCompact] = useState(false)
-  const loaded = Boolean(match)
+  const loaded = !!match
   useEffect(() => {
-    if (!summary.current) return
-    const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (entry) setCompact(!entry.isIntersecting && entry.boundingClientRect.top < 0)
-      },
-      { rootMargin: '-70px 0px 0px' },
-    )
-    observer.observe(summary.current)
+    if (!heading.current) return
+    const observer = new IntersectionObserver(([entry]) => {
+      if (entry) setCompact(entry.boundingClientRect.top < 0 && !entry.isIntersecting)
+    })
+    observer.observe(heading.current.querySelector('.score-line')!)
     return () => observer.disconnect()
   }, [loaded])
+  const positions = useRef<Partial<Record<View, number>>>({})
+  function switchTo(next: View) {
+    if (view === next) return
+    positions.current[view] = window.scrollY
+    if (next === 'Chat' || next === 'Predict') setVisited((prev) => ({ ...prev, [next]: true }))
+    setView(next)
+  }
+  useLayoutEffect(() => {
+    window.scrollTo(0, positions.current[view] ?? 0)
+  }, [view])
   if (!match)
     return (
       <main className="page py-12 text-center">
@@ -202,113 +191,134 @@ export function Scoreboard(account: AccountActions) {
         )}
       </main>
     )
+
   const { score, previous, finalBall } = match
   return (
-    <main className={chatting ? 'page tabular-nums chatting' : 'page tabular-nums'}>
+    <main className={'tabular-nums centre view-' + view}>
       <p className="sr-only" aria-live="polite" aria-atomic="true">
-        {!asking && announcement}
+        {view === 'Live' && announcement}
       </p>
-      <div className="match-heading">
-        <div>
-          <p className="text-xs font-bold tracking-wider text-emerald-800 uppercase">
-            T20 · Game {score.gameId}
-          </p>
-          <h1
-            className={
-              compact
-                ? 'sr-only'
-                : 'mt-1 text-[clamp(1.25rem,6vw,2rem)] leading-tight font-bold tracking-tight'
-            }
-          >
-            {match.title}
-          </h1>
-          {compact && (
-            <p className="mt-1 font-semibold">
-              {score.battingTeam} {score.runs}/{score.wickets} · {score.overs} ov
-            </p>
-          )}
-        </div>
-        <p role="status" aria-label="Match connection" className={live ? 'status live' : 'status'}>
-          {phase}
-        </p>
+      <div ref={heading}>
+        <Summary match={match} phase={phase} />
       </div>
-      {phase === 'Recovering' && <p className="mb-3 text-sm">Checking missed deliveries…</p>}
-      {!live && phase !== 'Connecting' && phase !== 'Waiting' && phase !== 'Recovering' && (
-        <div className="mb-3 flex items-center justify-between gap-3 rounded-xl bg-amber-100 px-4 text-sm text-amber-950">
-          <p>Last known score. Retrying automatically.</p>
-          <button className="min-h-11 shrink-0 font-bold underline" onClick={retry}>
-            Retry now
-          </button>
+      <div className="dock">
+        <nav className="match-nav page" aria-label="Match views">
+          {views.map((name) => (
+            <button
+              key={name}
+              aria-label={name}
+              aria-description={
+                name === 'Chat' && !chatting && newest > seen ? 'New messages' : undefined
+              }
+              aria-pressed={view === name}
+              onClick={() => switchTo(name)}
+            >
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                width="19"
+                height="19"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth="1.9"
+                strokeLinejoin="round"
+                strokeLinecap="round"
+              >
+                <path d={icons[name]} />
+              </svg>
+              {name}
+              {name === 'Chat' && !chatting && newest > seen && (
+                <span role="img" aria-label="New messages" className="chat-dot" />
+              )}
+            </button>
+          ))}
+        </nav>
+        {compact && (
+          <div className="strip" aria-hidden="true">
+            <div className="page">
+              <b>
+                {score.battingTeam} {score.runs}/{score.wickets} · {score.overs} ov
+              </b>
+              <span>{phase}</span>
+            </div>
+          </div>
+        )}
+      </div>
+      {!connected && phase !== 'Connecting' && (
+        <div className="notice">
+          <div className="page">
+            {phase === 'Recovering' ? (
+              'Checking missed deliveries…'
+            ) : (
+              <>
+                <p>Last known score · #{match.seq}. Retrying automatically.</p>
+                <button className="min-h-11 shrink-0 font-bold underline" onClick={retry}>
+                  Retry now
+                </button>
+              </>
+            )}
+          </div>
         </div>
       )}
-      <nav className="match-nav" aria-label="Match views">
-        <button aria-pressed={view === 'Live'} onClick={() => setView('Live')}>
-          Live
-        </button>
-        <button aria-pressed={predicting} onClick={() => setView('Predict')}>
-          Predict
-        </button>
-        <button aria-pressed={chatting} onClick={() => setView('Chat')}>
-          Chat
-          {!chatting && newest > (seen ?? 0) && (
-            <span aria-label="New messages" className="chat-dot" role="img" />
+      <div className="match-body page">
+        <div className="context">
+          {detailed ? (
+            <Scorecard
+              cards={match.cards}
+              selected={selection?.gameId === score.gameId ? selection.innings : null}
+              select={(innings) => select({ gameId: score.gameId, innings })}
+            />
+          ) : (
+            <Crease match={match} />
           )}
-        </button>
-        <button aria-pressed={asking} onClick={() => setView('Ask')}>
-          Ask
-        </button>
-      </nav>
-      <div
-        className={
-          asking ? 'match-body asking' : predicting ? 'match-body predicting' : 'match-body'
-        }
-      >
-        <div>
-          <div ref={summary}>
-            <Summary match={match} />
-          </div>
-          <Players score={score} />
-          <Recaps
-            connection={connection}
-            gameId={score.gameId}
-            innings={score.innings}
-            update={recap}
-            through={match.seq}
-          />
           {previous && (
-            <section className="mt-4 px-1 text-sm text-slate-700" aria-label="Previous result">
-              <p className="font-semibold">
+            <section className="result" aria-label="Previous result">
+              <h2>
                 Game {previous.gameId} · {previous.result}
-              </p>
+              </h2>
               {finalBall && (
                 <>
-                  <LastDelivery ball={finalBall} />
+                  <p>
+                    Final ball · {finalBall.bowler} to {finalBall.batter} · {finalBall.eventLabel} ·{' '}
+                    {finalBall.score.runs}/{finalBall.score.wickets}
+                  </p>
                   <Line ball={finalBall} commentary={commentary} />
                 </>
               )}
             </section>
           )}
         </div>
+        <div className="history" hidden={!detailed && view !== 'Live'}>
+          <Recaps
+            visible={detailed || view === 'Live'}
+            connection={connection}
+            gameId={score.gameId}
+            innings={score.innings}
+            update={recap}
+            through={match.seq}
+            expanded={detailed}
+          />
+        </div>
         <Feed match={match} commentary={commentary} />
-        <Ask key="demo" matchId="demo" active={asking} connected={live || phase === 'Waiting'} />
-        {(chatting || seen !== null) && (
+        <Ask matchId="demo" active={view === 'Ask'} connected={connected} />
+        {visited.Chat && (
           <Chat
             {...account}
             active={chatting}
             connection={connection}
-            connected={live || phase === 'Waiting'}
+            connected={connected}
             gameId={score.gameId}
             events={chat}
             through={chatThrough}
           />
         )}
-
-        {predicting && (
+        {visited.Predict && (
           <Predict
             key={score.gameId + '-' + (account.session?.user.id ?? 'guest')}
             {...account}
+            active={predicting}
             match={match}
-            connected={live || phase === 'Waiting'}
+            connected={connected}
             connection={connection}
             event={board}
           />

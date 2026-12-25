@@ -1,4 +1,4 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
+import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type FormEvent } from 'react'
 import {
   chatHistory,
   chatLimit,
@@ -38,6 +38,7 @@ function useConversation({ events, through, active, connection }: Props) {
   const cursor = useRef<number | undefined>(undefined)
   const [gap, setGap] = useState<number | null>(null)
   const syncing = useRef(false)
+  const lastRead = useRef<string | null>(null)
   const messages = useMemo(() => merge(rows, events), [rows, events])
   useEffect(() => {
     if (!active) return
@@ -53,6 +54,8 @@ function useConversation({ events, through, active, connection }: Props) {
 
   useEffect(() => {
     if (!active) return
+    const key = [connection, retry, gap].join('/')
+    if (lastRead.current === key) return
     syncing.current = true
     const controller = new AbortController()
     const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(8000)])
@@ -78,14 +81,18 @@ function useConversation({ events, through, active, connection }: Props) {
       syncing.current = false
       cursor.current = Math.max(cursor.current ?? 0, position ?? 0)
       setRows((known) => merge(known, page))
+      lastRead.current = key
       setReady(true)
       setFailed(false)
     }
-    void read().catch(() => {
-      if (!controller.signal.aborted) {
-        syncing.current = false
-        setFailed(true)
-      }
+    queueMicrotask(() => {
+      if (!controller.signal.aborted)
+        void read().catch(() => {
+          if (!controller.signal.aborted) {
+            syncing.current = false
+            setFailed(true)
+          }
+        })
     })
     return () => {
       syncing.current = false
@@ -178,6 +185,7 @@ function Composer({
     <form className="composer" onSubmit={submit}>
       <div className="flex items-center gap-2">
         <input
+          dir="auto"
           aria-label="Chat message"
           aria-describedby="chat-count"
           autoComplete="off"
@@ -217,7 +225,7 @@ function Composer({
         <span role="status" className={error ? 'font-semibold text-red-800' : ''}>
           {wait
             ? 'Limit reached. Try again in ' + wait + 's.'
-            : error || (pending ? 'Checking message…' : 'Messages are moderated.')}
+            : error || (pending ? 'Checking message…' : 'Moderated · 5 attempts per 10s')}
         </span>
         <span id="chat-count" className={length > chatLimit ? 'font-bold text-red-800' : ''}>
           {length}/{chatLimit}
@@ -227,7 +235,7 @@ function Composer({
   )
 }
 
-export function Chat(props: Props) {
+export const Chat = memo(function Chat(props: Props) {
   const { active, session, connected, gameId, openAccount } = props
   const { messages, ready, failed, reload, accept, readOnly } = useConversation(props)
   const list = useRef<HTMLOListElement>(null)
@@ -344,4 +352,4 @@ export function Chat(props: Props) {
       )}
     </section>
   )
-}
+})
