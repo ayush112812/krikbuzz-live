@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Guests can read fan chat. Sending requires a signed-in account and a configured moderator. A separate worker can add commentary to existing deliveries. Guests can use Ask the Match with a configured planner. Live Ask quality, moderation and sustained capacity remain unverified. A separate worker can generate innings recaps. Offline reload and a public demo are still pending.
+The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Guests can read fan chat. Sending requires a signed-in account and a configured moderator. A separate worker can add commentary to existing deliveries. Guests can use Ask the Match with a configured planner. Broader accuracy and sustained capacity remain unverified. A separate worker can generate innings recaps. Offline reload and a public demo are still pending.
 
 ## Run locally
 
@@ -40,7 +40,7 @@ By default, restarting the local API invalidates tokens. To keep sessions valid 
 
 See [operations](OPERATIONS.md) for the isolated rehearsal, safe release preparation, host setup, backups and recovery. With Docker running and the browser installed, use `npm.cmd run test:production` for the loopback HTTPS and WSS check. It builds the locked workspaces and runs compiled code behind Caddy with two API processes, one simulator, one publisher, PostgreSQL and Redis. The separate local and public overlays keep public ports and public certificates out of rehearsal.
 
-Guest access needs no account. The production definition explicitly disables inference and chat moderation. Chat shows previous messages in read-only mode. No public URL or working live AI provider has been verified.
+Guest access needs no account. The production definition explicitly disables inference and chat moderation. Chat shows previous messages in read-only mode. The owner verified individual Groq requests locally. No public URL or production inference has been verified.
 
 ## Follow the demo
 
@@ -126,7 +126,7 @@ ChatGPT and Gemini helped compare replay designs and review how extras affect st
 
 Codex implemented the workspace, storage, authentication, mobile scoreboard, cricket engine, simulator, APIs, WebSockets, Redis publisher, prediction and leaderboard views, moderated chat, tests and CI. Codex checked strike rotation against a hand-scored over and compared resumed play with uninterrupted scoring. Tests for corrupted cached scores led to checking immutable facts against PostgreSQL. Prediction races use actual PostgreSQL lock waiters to verify both possible orderings.
 
-Codex traced delivery delays during prediction bursts and reproduced a stale leaderboard response that could erase an accepted pick. The regression test holds the response until after confirmation and checks that the pick stays locked. Chat tests use injected decisions and delayed responses. Live Groq classification still needs verification.
+Codex traced delivery delays during prediction bursts and reproduced a stale leaderboard response that could erase an accepted pick. The regression test holds the response until after confirmation and checks that the pick stays locked. Chat tests use injected decisions and delayed responses. Broader Groq classification accuracy still needs verification.
 
 Codex implemented the production images, proxy, configuration validation, disabled-chat state and local rehearsal. Reviewing the readiness probe exposed a risk of losing guest routing during Redis outages. The proxy uses process health and the tests check dependency failures separately.
 
@@ -136,4 +136,4 @@ Codex implemented commentary, recovery, feed updates and the fake-provider tests
 
 Codex implemented the Ask planner, server calculations, mobile view and verification fixtures. A small daily share exposed a reservation problem. Ask now has explicit minute limits and tests for insufficient daily budgets. Fixture results cannot establish live planning accuracy.
 
-Codex implemented recap ownership, scoring checks, structured generation, live updates, mobile views and AI evaluation fixtures. Load testing exposed an overly broad database projection. A scoreless chase needed another verified observation. Tests now exercise both. The owner separately ran one real commentary and one real Ask check. Live recap quality and moderation remain unverified.
+Codex implemented recap ownership, scoring checks, structured generation, live updates, mobile views and AI evaluation fixtures. Load testing exposed an overly broad database projection. A scoreless chase needed another verified observation. Tests now exercise both. The owner separately ran [one real Groq check for each feature](TESTING.md#owner-run-groq-checks) on synthetic fixtures. These isolated successes leave broader quality and throughput open.

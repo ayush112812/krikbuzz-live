@@ -72,14 +72,16 @@ The loopback rehearsal passed seven migrations, disabled worker checks, guest re
 
 ### Owner-run Groq checks
 
-These two successful local calls were reported by the owner from the application ledger. Each represents one observation.
+The owner executed four individual real Groq inference checks with synthetic fixtures. Each request was recorded in `ai_requests` with outcome `ok`. Input and output are token counts.
 
-| Path       | Model                 | Input | Output | Latency | Outcome                                                                     |
-| ---------- | --------------------- | ----: | -----: | ------: | --------------------------------------------------------------------------- |
-| Commentary | `openai/gpt-oss-20b`  |   216 |     62 |  565 ms | ok, validated “Four off Khan.”                                              |
-| Ask        | `openai/gpt-oss-120b` |   696 |     87 |  626 ms | ok, correct `get_leaders` / `runs` plan and answer, P. Das 14 off six at #9 |
+| Path       | Model                 | Input | Output | Latency | Outcome                                                                                                   |
+| ---------- | --------------------- | ----: | -----: | ------: | --------------------------------------------------------------------------------------------------------- |
+| Commentary | `openai/gpt-oss-20b`  |   216 |     62 |  565 ms | ok, validated “Four off Khan.”                                                                            |
+| Ask        | `openai/gpt-oss-120b` |   696 |     87 |  626 ms | ok, correct `get_leaders` / `runs` plan and answer, P. Das 14 off six at #9                               |
+| Summary    | `openai/gpt-oss-20b`  |   363 |    258 |  752 ms | Validated Coast 25/2 in 20.0 overs, Hills needing 26 and exactly three correct evidence-backed highlights |
+| Moderation | `openai/gpt-oss-20b`  |   243 |     32 |  435 ms | Correctly allowed “Killer spell in the death overs!”                                                      |
 
-There is no real summary or moderation result. These samples cannot establish multilingual accuracy, reliable p95 or continuous capacity.
+These individual checks cannot establish comprehensive accuracy, multilingual coverage, reliable p95, sustained capacity or production readiness.
 
 ### Separately authorized synthetic smoke checks
 
