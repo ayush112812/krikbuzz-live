@@ -48,6 +48,28 @@ Use the isolated test containers. `npm.cmd run test:summary` selects recap tests
 
 For each approved model record billed input and total completion tokens, including reasoning, latency distribution, timeouts and refusals. Evaluate sustained concurrent capacity separately. A synthetic agreement rate measures the validator. It cannot establish real model quality. Reuse `tests/ai/cases.ts` and the existing commentary prompt unchanged in a comparison. A new provider would need a transport implementing `Provider`, a model-specific request encoder, usage and cooldown mapping and separate configuration. Keep the same recorded outcomes and local verifier. No alternate transport is enabled.
 
+### Recap verification on 25 December 2026
+
+Local Windows, Node 24.24.0, npm 11.21.3 and Edge. Formatting, lint, type checks and build passed for the implementation in `39a4cb0`. The default suite passed 306 unit and four contract checks, integration passed 140 and Edge passed 47. Focused groups overlap those counts. Ask passed 140, recaps 29 and the combined AI suite 231. The commentary fixture accepted 23 distinct first-choice lines in 23 attempts with no adjacent repeats. Fabricated text was rejected. Eleven labelled moderation examples test the application with supplied decisions. No new provider calls were made.
+
+With no opt-in the smoke runner refused to start and the disabled worker exited without claiming work. Tests exposed a projection error when validating database rows and insufficient distinct topics for a scoreless innings. Projecting the scored fields and allowing the verified scoreless opening over resolved these. Type checking also caught ambiguous outcome types in replay. The replay now distinguishes wides from byes explicitly. The first Edge run passed 46/47. An Ask retry button timed out during overlapping builds. The unchanged case passed in 3.4 seconds in the isolated full repeat.
+
+Two local hubs each served 25 clients for sequences 218–267 directly and 25–74 through TLS. Each row matched 2,500 of 2,500 live receipts with zero missing, duplicate, out-of-order or invalid balls and none taking a second. Times in ms. Direct runs use a pre-commit upper bound and intervals between writer acknowledgements. TLS uses persisted creation times. The normal run preceded the additional scorecard replay check. Repeat the isolated error case with `npm.cmd run test:distributed -- --stable --summary=failed`.
+
+| Workload                                |   p50 |   p95 |    p99 |    Max | Max interval | First deadline late | Recap receipts |
+| --------------------------------------- | ----: | ----: | -----: | -----: | -----------: | ------------------: | -------------: |
+| Normal fixture                          | 17.14 | 66.84 | 123.47 | 129.20 |      2609.24 |                3678 |            100 |
+| Slow recaps and Ask with picks and chat | 16.96 | 36.89 |  55.17 |  83.99 |      2522.48 |                3991 |            100 |
+| Transient error during other tests      | 16.41 | 62.15 | 110.65 | 114.71 |  **3323.18** |                5280 |              0 |
+| Transient error in isolation            | 11.73 | 21.32 |  34.99 |  37.89 |      2516.23 |                1373 |              0 |
+| Loopback TLS, AI disabled               |    17 |    34 |    101 |    102 |         2566 |                   — |              — |
+
+Two completions per successful direct run reached both hubs with three verified highlights each. Each error run left two delayed jobs without publishing a result. The overlapping run **failed cadence** at #251. The simulator woke 956 ms late, with a 31.59 ms attempt and 2.68 ms lock/read. The simultaneous tests do not establish cause. A fresh timing fixture started 35 ms late and 30 intervals peaked at 2,521.09 ms. Starting hubs after accelerated prefill consumes the first deadline. A separate 4.2 s simulator pause after the first committed ball produced stored gaps of 4,265, 2,535 and 2,469 ms. Restart cannot repair a missed interval.
+
+Direct reconnect recovery matched 2,164 receipts including 135 replays, maximum catch-up 52.03 ms. The Redis interruption matched 30/30 live receipts, with a peak backlog of three drained in 5,159 ms after restart. A separate interruption delivered a recap to eight sockets across both hubs with no ball cursor change. The slow run handled 450 prediction posts, 294 chat reviews, 14,050 chat receipts and nine successful Ask requests (p95 3,546.69 ms). Five connections per hub peaked at 4 busy and zero waiters for normal, 5 and 23 for mixed load and 3 and zero for the isolated error run. Maximum acquisition times were 12.97, 218.60 and 0.64 ms respectively. No PostgreSQL timeout occurred in those runs.
+
+The loopback rehearsal passed seven migrations, disabled worker checks, guest reads, prediction settlement, mobile API failover and Redis recovery (two pending, restored in 2,376 ms). Ten reconnects recovered 60 deliveries in order, maximum catch-up 58.78 ms. A fresh volume restored sequence 82 and reached 85. Compared with the earlier Ask runs (31.76 ms direct control, 57.68 mixed, 50 TLS maximum), workloads and host contention differ. These local trials are limited and provide no deployed latency or sustained capacity guarantee.
+
 ### Owner-run Groq checks
 
 These two successful local calls were reported by the owner from the application ledger. Each represents one observation.
