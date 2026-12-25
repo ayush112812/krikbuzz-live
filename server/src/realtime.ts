@@ -4,7 +4,7 @@ import { chatHeads, matches as matchRows } from './schema.js'
 import { chatChannel } from './chat.js'
 import type { PoolClient } from 'pg'
 import { WebSocket, WebSocketServer } from 'ws'
-import { channel, hint, redisLink } from './redis.js'
+import { channel, hint, redisLink, summaryChannel } from './redis.js'
 import { dispatcher } from './dispatch.js'
 import { listenForBalls } from './listener.js'
 import { cursor } from './replay.js'
@@ -82,6 +82,9 @@ export function registerRealtime(
         } catch {
           if (++malformed === 1) log.warn('Invalid Redis delivery notification')
         }
+      })
+      await client.subscribe(summaryChannel(transport.namespace), (id) => {
+        if (id.length <= 64) void matches.get(id)?.refreshSummaries()
       })
       await client.subscribe(chatChannel(transport.namespace), (id) => {
         if (id.length <= 64 && hooks?.chatHint?.() !== false) matches.get(id)?.chat.wake()
@@ -176,6 +179,7 @@ export function registerRealtime(
         .select({
           through: matchRows.latestSeq,
           chat: chatHeads.latest,
+          summary: sql<number>`(select coalesce(max(position),0) from innings_summaries where match_id=${id})`,
           commentary: sql<number>`(select coalesce(max(position),0) from commentary_events where match_id=${id})`,
         })
         .from(matchRows)
@@ -185,7 +189,7 @@ export function registerRealtime(
       if (!snapshot) return socket.close(4404, 'Match not found')
       const { through, chat } = snapshot
       if (since > through) return socket.close(4409, 'Refresh match snapshot')
-      const end = match.captured(through, snapshot.commentary)
+      const end = match.captured(through, snapshot.commentary, snapshot.summary)
       match.chat.start(chat ?? 0)
       startListener()
       await hooks?.captured?.(through)

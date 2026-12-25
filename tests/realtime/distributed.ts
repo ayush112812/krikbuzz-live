@@ -16,6 +16,7 @@ import { chatLoad } from './chat-load.js'
 import { viewers } from './viewers.js'
 import { commentaryLoad } from './commentary-load.js'
 import { askLoad } from './ask-load.js'
+import { summaryLoad } from './summary-load.js'
 
 async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
   const started = clock()
@@ -84,6 +85,9 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     if (loaded) load = await predictionLoad(c, origins, tokens, views)
     const mode = process.argv.find((a) => a.startsWith('--commentary='))?.split('=')[1]
     if (mode) ai = await commentaryLoad(c, mode)
+    const summaryMode = process.argv.find((a) => a.startsWith('--summary='))?.slice(10)
+    const recaps = summaryMode ? summaryLoad(c, summaryMode) : undefined
+    void recaps?.catch(() => undefined)
     const ready = clock()
     simulator = runSimulator(async () => {
       try {
@@ -129,6 +133,7 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     )
     const progress = await c.progress()
     await questions?.verify(ledger)
+    if (recaps) (await recaps)()
     assert.equal(progress.latest, through)
     const times = new Map(commits.map((t) => [t.seq, t]))
     const chatReport = await conversation?.verify()

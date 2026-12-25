@@ -116,9 +116,25 @@ For a controlled account, export `ACCOUNT_EMAIL`, `ACCOUNT_NAME` and `ACCOUNT_PA
 )
 ```
 
+## Innings recap worker
+
+Apply migration 0006. The worker stays off by default. For separately approved continuous local use set `SUMMARY_PROVIDER=groq`, `SUMMARY_OPT_IN=yes`, a server-only key and `SUMMARY_MODEL=openai/gpt-oss-20b` or `openai/gpt-oss-120b`. Keep the common AI flag off. Run `npm.cmd run summaries`. This processes real local jobs. Use the [synthetic smoke checks](TESTING.md#ai-evaluation) for evaluation.
+
+Selection covers the latest eight completions within one hour and expired processing leases. A separately authorized `npm.cmd run summaries -- --seq 123` considers only final sequence 123 once. Check the ledger first. Monitor status, attempts and available time in `innings_summaries`. Alert on old pending jobs, expired claims and failures. Older pending jobs require separate review. Terminal states cannot be reclaimed.
+
+The worker polls every five seconds with one database connection and a 30-second lease. The provider timeout defaults to ten seconds and cannot exceed 20. Transient failures wait at least ten then 40 seconds with jitter and respect longer cooldowns. Three attempts including lost calls exhaust a job. Permanent errors fail immediately. Budget denial defers a job for one minute without spending an attempt. Absolute defaults are one slot, one request and 4,000 tokens per minute, three requests and 12,000 tokens per day. Other feature shares remain unchanged. Every call must still fit both provider and model ceilings.
+
+## AI activation prerequisites
+
+Production requires moderation off and explicitly rejects production Ask and summary selection. Rollout needs reviewed enablement changes on both APIs and the recap worker. Add separate supervised commentary and recap processes with restart and shutdown checks. Supply server-only keys, common limits, model selections and restricted outbound HTTPS to the approved provider for each caller. Keep storage internal. Test access, shared reservations, quality, provider capacity, stop controls, spend alerts and deployed live delivery before activation.
+
+Ask allows five attempts per shared IP per minute but only one inference per minute and ten per day at 10%. Moderation allows three calls per minute and 30 daily before token limits, below even one user's five messages per ten seconds. Commentary allows six calls per minute and 60 daily against 24 per minute and 34,560 daily. Summaries need roughly 290 daily. Conservative reservations can constrain these further.
+
 ## Commentary worker
 
-The default stack stays keyless with inference off. Apply migration 0005 before starting upgraded hubs. It adds reservation and completion-order tables, with no rewrite or automatic processing of existing balls. Use the same PostgreSQL database for both APIs and all workers. A database restore can lose recent usage evidence. Reconcile provider usage and cooldowns before resuming inference.
+The default stack stays keyless with inference off. Apply migrations through 0006 before starting upgraded hubs. Migration 0005 adds reservation and completion-order tables, with no rewrite or automatic processing of existing balls. Use the same PostgreSQL database for both APIs and all workers. A database restore can lose recent usage evidence. Reconcile provider usage and cooldowns before resuming inference.
+
+Automatic commentary claims consider the latest 24 deliveries within 120 seconds. At normal cadence the sequence window spans about one minute. Longer outages can leave pending rows stranded indefinitely. A missing or failed line is incomplete. A proposed recovery lane would snapshot bounded pending IDs, prioritize live reservations, cap historical calls and tokens per day, stop on lag or cooldown and reuse fenced claims. Reconcile unknown usage first. This lane is unimplemented. Exhausted attempts require reviewed repair.
 
 For a separately approved deployment use the matching server image and `node server/dist/commentate.js` as a dedicated process. It needs the runtime storage environment, the same Redis namespace, a private server-only key and outbound HTTPS to the approved endpoint. The current internal storage network alone provides no public egress. Authorize and configure an egress path separately. No inbound port, JWT key, migration role or browser credentials are required. Budget up to four additional PostgreSQL connections per worker. Keep the API, simulator and publisher settings unchanged. No worker starts with the production Compose definition.
 

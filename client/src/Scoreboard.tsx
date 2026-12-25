@@ -2,6 +2,7 @@ import type { LiveScore, PublicBall } from '@krikbuzz/shared'
 import { useEffect, useRef, useState } from 'react'
 import { Chat } from './Chat.js'
 import { Ask } from './Ask.js'
+import { Recaps } from './Recaps.js'
 import { Ground } from './Ground.js'
 import { useLiveMatch, type Match } from './live.js'
 import { Feed, Outcome, Line } from './Feed.js'
@@ -149,8 +150,18 @@ function LastDelivery({ ball }: { ball: PublicBall }) {
 }
 
 export function Scoreboard(account: AccountActions) {
-  const { match, phase, retry, announcement, board, connection, chat, chatThrough, commentary } =
-    useLiveMatch()
+  const {
+    match,
+    phase,
+    retry,
+    announcement,
+    board,
+    connection,
+    chat,
+    chatThrough,
+    commentary,
+    recap,
+  } = useLiveMatch()
   const [view, setView] = useState<'Live' | 'Predict' | 'Chat' | 'Ask'>('Live')
   const asking = view === 'Ask'
   const predicting = view === 'Predict'
@@ -257,6 +268,13 @@ export function Scoreboard(account: AccountActions) {
             <Summary match={match} />
           </div>
           <Players score={score} />
+          <Recaps
+            connection={connection}
+            gameId={score.gameId}
+            innings={score.innings}
+            update={recap}
+            through={match.seq}
+          />
           {previous && (
             <section className="mt-4 px-1 text-sm text-slate-700" aria-label="Previous result">
               <p className="font-semibold">

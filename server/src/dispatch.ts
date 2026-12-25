@@ -5,6 +5,7 @@ import { highWater, readBallBatch } from './replay.js'
 import { readLeaderboard } from './predictions.js'
 import { chatRoom } from './chat-room.js'
 import { commentaryPage } from './enrichment.js'
+import { summaries } from './summaries.js'
 import type { RealtimeOptions } from './realtime.js'
 import type { Subscription } from './subscription.js'
 
@@ -31,6 +32,25 @@ export function dispatcher(
   let boardPending = false
   let readingBoard = false
   let lastStandings = ''
+  let summaryPosition = 0
+  let readingSummaries = false
+  let summaryTimer: NodeJS.Timeout | undefined
+  async function refreshSummaries() {
+    if (!fans.size || readingSummaries || cursor === undefined) return
+    readingSummaries = true
+    try {
+      for (const row of await summaries(boardDb, matchId, undefined, summaryPosition)) {
+        if (row.position !== summaryPosition + 1) throw new Error('Missing summary')
+        const frame = JSON.stringify(row.event)
+        for (const fan of fans) fan.summary(row.event.finalSeq, frame)
+        summaryPosition = row.position
+      }
+    } catch {
+      log.warn('Summary reconciliation failed')
+    } finally {
+      readingSummaries = false
+    }
+  }
   let position = 0
   let readingLines = false
   let lineFailures = 0
@@ -148,7 +168,7 @@ export function dispatcher(
     if (!running) void drain()
   }
 
-  function captured(through: number, commentary = 0) {
+  function captured(through: number, commentary = 0, summary = 0) {
     if (cursor === undefined) {
       // The first captured snapshot covers all earlier history. Other initial
       // reads may complete in reverse order, so each replay also covers cursor.
@@ -156,6 +176,8 @@ export function dispatcher(
       target = through
       timer = setInterval(wake, pollMs)
       position = commentary
+      summaryPosition = summary
+      summaryTimer = setInterval(refreshSummaries, 3000)
       lines = setInterval(refreshCommentary, 1000)
     } else if (through > cursor) wake()
     return Math.max(through, cursor)
@@ -166,10 +188,12 @@ export function dispatcher(
     chat,
     wake,
     captured,
+    refreshSummaries,
     status,
     stop: () => {
       clearInterval(timer)
       clearInterval(lines)
+      clearInterval(summaryTimer)
       chat.stop()
     },
   }

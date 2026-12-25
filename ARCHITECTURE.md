@@ -204,6 +204,18 @@ Each Groq reservation estimates input conservatively from the UTF-8 byte length 
 
 The small server adapter accepts a structured prompt and cancellation signal. Groq uses non-streaming [strict JSON Schema](https://console.groq.com/docs/structured-outputs), low [reasoning effort](https://console.groq.com/docs/reasoning), and [max_completion_tokens](https://console.groq.com/docs/api-reference). Only one stopped, non-refused completion within 16 KiB can pass validation. Errors, reasoning and provider metadata are never sent to the feed. There is no automatic switch. Innings summaries remain separate pending jobs.
 
+## Innings summaries
+
+The writer commits the final delivery, completed card and unique job for the match, game and innings together. Migration 0006 adds the lease owner, attempt count, next eligibility and unique indexes on final sequence and terminal position within a match. The delivery writer does no new network work.
+
+A worker locks one eligible job with `SKIP LOCKED`. It reads the archived game and the delivering innings through its final sequence. It replays scored outcomes with the cricket engine, verifying individual attribution, complete sequence range, final card and score. The claim and shared reservation commit together. No database connection is held over inference.
+
+Select the first three available subjects. Batting and wicket leaders include ties. Next come the largest stand of at least 20 runs, the highest complete over, a scoreless opening over in a scoreless innings, a run-out, bat boundaries and extras. Equal stands or overs use the earliest example. Short chases can cite final participants and legal ball count. Each reference spans the checked aggregate or specific event.
+
+The model composes a paragraph from verified period, score and result clauses, chooses wording and orders the three highlights in one structured response. Validation checks entire clauses and joins, consumes each subject once and binds the original evidence. This restricts stylistic variety. There is no generated-looking fallback.
+
+The reservation ID identifies the lease. Late responses still incur usage. Only the unexpired owner can publish. A separate transaction lock orders terminal positions by commit. Redis wakes both hubs. A three-second poll through the ordinary pool also reconciles consecutive positions in pages of eight. Each socket waits for the corresponding delivery and bounds pending recaps at eight. Only balls advance replay. The browser refreshes its page on entry, reconnect, transition and every 30 seconds. Sorting by final sequence keeps a late result in its own game.
+
 ## Ask the Match
 
 Both APIs accept guests. A supplied Bearer credential must validate. Redis admits five attempts per rolling minute using the HMAC of the peer IP in a separate scope. Forwarding trust matches the authentication routes. Shared networks including the development proxy share a window. Loss of Redis data resets this short window. An unavailable limiter fails closed.

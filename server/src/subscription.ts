@@ -21,6 +21,13 @@ export function subscription(
   let refreshChat = 0
   let refreshBoard: string | undefined
   const lines = new Map<number, string>()
+  const summaries = new Map<number, string>()
+  function summary(seq: number, frame: string) {
+    if (!open()) return
+    if (summaries.size >= 8) summaries.delete(summaries.keys().next().value!)
+    summaries.set(seq, frame)
+    flush()
+  }
   const open = () => socket.readyState === WebSocket.OPEN
 
   function send(payload: string) {
@@ -132,6 +139,12 @@ export function subscription(
       send(JSON.stringify({ type: 'chat_sync', matchId, through: refreshChat }))
       refreshChat = 0
     }
+    for (const [seq, frame] of summaries) {
+      if (seq <= lastSent && socket.bufferedAmount + Buffer.byteLength(frame) <= maxBytes / 4) {
+        summaries.delete(seq)
+        send(frame)
+      }
+    }
     for (const [seq, frame] of lines) {
       if (seq > lastSent || socket.bufferedAmount + Buffer.byteLength(frame) > maxBytes / 4)
         continue
@@ -139,7 +152,7 @@ export function subscription(
       send(frame)
     }
   }
-  return { offer, replay, failed, leaderboard, chat, commentary, flush }
+  return { offer, replay, failed, leaderboard, chat, commentary, summary, flush }
 }
 
 export type Subscription = ReturnType<typeof subscription>

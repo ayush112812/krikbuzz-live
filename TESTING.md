@@ -35,6 +35,70 @@ Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. T
 (Invoke-WebRequest http://127.0.0.1:5173/api/ready).Content
 ```
 
+## AI evaluation
+
+Use the isolated test containers. `npm.cmd run test:summary` selects recap tests. `npm.cmd run test:ai` runs the four feature suites plus shared accounting. Both use fixtures. For delivery testing run `npm.cmd run test:distributed -- --summary=normal` and `npm.cmd run test:combined -- --summary=slow --ask=slow`. The distributed driver also accepts `--summary=failed` for a transient error. The normal run includes a real interruption of a disposable Redis instance.
+
+| Path       | Deterministic checks                                                                                                                                                                                           | Separate live evaluation                                                                                                                                 |
+| ---------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Commentary | Replay 23 attempts with strike changes, extras, a free hit, dismissals, over and innings transitions and a winning chase. Verify exact clause membership and reject invented action.                           | Record rejection fraction, player and event accuracy, distinct lines and adjacent repeats. Review naturalness blind to provider.                         |
+| Ask        | Compare proposed intent with the operation and metric requested. Check calculations and evidence separately, including paraphrases, Hinglish, ambiguity, injection, wrong premises and concurrent transitions. | Score intent, factual result, refusal and evidence separately on the same inputs.                                                                        |
+| Moderation | Eleven labelled English, Hindi and Hinglish cases exercise untrusted text and supplied labels. HTTP tests verify shared limits, 422, 429 and no publication before approval.                                   | Track blocked safe remarks separately from missed abuse by language. Include cricket metaphors, threats, disguised insults and instruction manipulation. |
+| Recaps     | Verify scores, mixed extras, wicket attribution, three distinct references, ties, one-ball chases, all-out innings, lease expiry and rejected text.                                                            | Check whole narratives, readability, incorrect claims, rejection rate and finalization time.                                                             |
+
+For each approved model record billed input and total completion tokens, including reasoning, latency distribution, timeouts and refusals. Evaluate sustained concurrent capacity separately. A synthetic agreement rate measures the validator. It cannot establish real model quality. Reuse `tests/ai/cases.ts` and the existing commentary prompt unchanged in a comparison. A new provider would need a transport implementing `Provider`, a model-specific request encoder, usage and cooldown mapping and separate configuration. Keep the same recorded outcomes and local verifier. No alternate transport is enabled.
+
+### Owner-run Groq checks
+
+These two successful local calls were reported by the owner from the application ledger. Each represents one observation.
+
+| Path       | Model                 | Input | Output | Latency | Outcome                                                                     |
+| ---------- | --------------------- | ----: | -----: | ------: | --------------------------------------------------------------------------- |
+| Commentary | `openai/gpt-oss-20b`  |   216 |     62 |  565 ms | ok, validated “Four off Khan.”                                              |
+| Ask        | `openai/gpt-oss-120b` |   696 |     87 |  626 ms | ok, correct `get_leaders` / `runs` plan and answer, P. Das 14 off six at #9 |
+
+There is no real summary or moderation result. These samples cannot establish multilingual accuracy, reliable p95 or continuous capacity.
+
+### Separately authorized synthetic smoke checks
+
+For one approved request use a fresh PowerShell 7 session in the repository root with Node 24, dependencies installed, a migrated local development database, available budget and workers stopped. Use exactly one mode. For a separately authorized moderation decision change only the first line to `$mode = 'moderation'`. Never save the opt-in or key.
+
+```powershell
+$mode = 'summary'
+$key = Read-Host 'Groq key' -AsSecureString
+try {
+  $env:GROQ_API_KEY = [Net.NetworkCredential]::new('', $key).Password
+  $env:AI_SMOKE_OPT_IN = $mode
+  $env:AI_SMOKE_REQUESTS = '1'
+  $env:AI_SMOKE_TOKENS = '3000'
+  npm.cmd run smoke:ai
+  if ($LASTEXITCODE) { throw 'Check the ledger before another attempt' }
+} finally {
+  Remove-Item Env:GROQ_API_KEY, Env:AI_SMOKE_OPT_IN, Env:AI_SMOKE_REQUESTS, Env:AI_SMOKE_TOKENS -ErrorAction SilentlyContinue
+  $key.Dispose()
+}
+```
+
+The 20B recap expects Coast 25/2, a target of 26 and three grounded highlights. Moderation expects allow for “Killer spell in the death overs!” Check provider, model, outcome, latency, available usage, validation and correctness. No history is processed and there are no retries. Unknown usage stays reserved. One recap reserves 1,962 tokens including up to 384 output, one review 1,794 including up to 512. Each is about $0.00041 at reservation size or under $0.00061 at the guard using list rates. A reservation estimates exposure and cannot cap provider billing.
+
+Only with separate approval for four calls, set the mode to `four`, request count to `4` and allowance to `12000`. This adds one 20B commentary case and one 120B Ask case. The four prepared reservations total 8,559 tokens, about $0.00243. At 12,000 tokens even charging every token at the higher output rate would cost about $0.00852. The first failure or budget denial stops the sequence.
+
+### Continuous operation estimate
+
+Plan for 38 days, 34,560 deliveries daily, 1,313,280 commentary calls, 11,000 recaps, 5,000 questions and 10,000 chat reviews. Use the two owner samples as illustrative input/output pairs for commentary and Ask, 300/150 for recaps and 250/50 for moderation. The latter two are assumptions. Include reasoning in completion usage. Assume uncached traffic and a separate sensitivity case with 10% more calls of the same size. Exclude taxes, exchange fees and infrastructure.
+
+[Groq 20B](https://console.groq.com/docs/model/openai/gpt-oss-20b) costs $0.17/$0.36 and [120B](https://console.groq.com/docs/model/openai/gpt-oss-120b) $0.33/$0.71 per million input/output tokens. [Usage billing](https://console.groq.com/docs/billing-faqs) has a $0.50 collection threshold. Budget all non-commentary calls on Groq at $3.22 total. The [listed free quotas](https://console.groq.com/docs/rate-limits) of 10 RPM, 100 RPD, 8K TPM and 200K TPD per listed GPT-OSS model are insufficient. Verify actual account limits.
+
+| Commentary route with remaining features on Groq          | Base USD | USD with 10% extra calls |
+| --------------------------------------------------------- | -------: | -----------------------: |
+| Groq 20B                                                  |    80.75 |                    88.83 |
+| Workers AI Granite, two monthly charges                   |    22.95 |                    24.66 |
+| OpenRouter 20B, one card purchase at the listed low price |    15.76 |                    17.26 |
+
+[Granite](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/) supports function calling. [Pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) lists 1,542/10,158 neurons per million tokens, 10,000 free daily and $0.011 per thousand additional neurons. The estimate includes two [monthly $5 minimums](https://developers.cloudflare.com/workers/platform/pricing/). Verify [model limits](https://developers.cloudflare.com/workers-ai/platform/limits/) and [JSON support](https://developers.cloudflare.com/workers-ai/features/json-mode/) before evaluation. The ordinary text limit is 300 RPM. Paid-only models have different limits. At the sample size demand exceeds 33,000 neurons daily.
+
+[OpenRouter 20B](https://openrouter.ai/openai/gpt-oss-20b) lists a low route of $0.017/$0.085 per million. Include the [card credit fee](https://openrouter.ai/docs/faq) of 5.5%, minimum $0.80 per purchase. Price and support depend on the endpoint. Enforce [parameter and price restrictions](https://openrouter.ai/docs/guides/routing/provider-selection) and test [in-flight limits](https://openrouter.ai/docs/api/reference/limits/). No route, account capacity or tokenization equivalence is verified. Recheck prices before authorizing spend.
+
 ## Ask the Match
 
 With the isolated test containers running, `npm.cmd run test:ask` selects the planner, cricket and HTTP fixtures from the normal suites. The planner tests supply good and bad structured outputs independently of the hand-scored game. They do not measure a model's accuracy. Playwright uses the same HTTP flow with an injected planner. No provider or key is needed. To pause at a question interactively in PowerShell, run `$env:PLAYWRIGHT_CHANNEL='msedge'` and `npx.cmd playwright test tests/e2e/ask.spec.ts --debug` with the test ports free.
@@ -217,9 +281,9 @@ try {
 }
 ```
 
-The separate script uses one synthetic boundary scored by the cricket engine. It reserves and accounts in local PostgreSQL, never selects a queued ball, never retries, refuses CI and production, and prints validation status, model, latency and usage when available. A denied reservation makes zero calls. A missing usage field is unknown. If a response or commit is lost, check the provider console before any further authorized test. No real provider verification has been performed.
+The separate script uses one synthetic boundary scored by the cricket engine. It reserves and accounts in local PostgreSQL, never selects a queued ball, never retries, refuses CI and production, and prints validation status, model, latency and usage when available. A denied reservation makes zero calls. A missing usage field is unknown. If a response or commit is lost, check the provider console before any further authorized test. The owner-run observation is recorded above.
 
-### Capacity planning
+### Earlier hypothetical traffic assumptions
 
 Illustrative assumptions only. Each cell gives requests and total input plus output tokens. Allow one commentary call per 2.5 seconds at 300 input and 100 output tokens, one moderated message per minute at 250 plus 50, and six questions per hour with one call each totaling 1,200 plus 300 per question. No measured token counts, retries, historical jobs, summaries, audio or pricing are included.
 

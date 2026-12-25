@@ -26,7 +26,7 @@ async function start() {
   stack.init()
   assert.match(stack.prepare(), /Demo created/)
   assert.match(stack.prepare(), /Existing demo preserved/)
-  assert.equal(sql('select count(*) from drizzle.__drizzle_migrations'), '6')
+  assert.equal(sql('select count(*) from drizzle.__drizzle_migrations'), '7')
   const worker = ['run', '--rm', '--no-deps', '-T', 'tools', 'node', 'server/dist/commentate.js']
   assert.match(stack.run(worker).toString(), /Commentary disabled/)
   assert.deepEqual(JSON.parse(stack.run([...worker, '--status']).toString()), [])
@@ -73,6 +73,11 @@ async function start() {
     assert(!(await web.api(path, 404)).data.includes('<html'))
   }
   await web.api('/api/ready')
+  assert.deepEqual(JSON.parse((await web.api(match + '/summaries')).data), { summaries: [] })
+  assert.match(
+    stack.run([...worker.slice(0, -1), 'server/dist/summarize.js']).toString(),
+    /Summaries disabled/,
+  )
   const ask = match + '/ask'
   const disabled = await web.api(ask, 503, { body: { question: 'Who is the top scorer?' } })
   assert.match(JSON.parse(disabled.data).error, /not configured/)

@@ -187,6 +187,24 @@ export async function outage() {
         updated,
       )
     }
+    // Lose both Redis hints and cache during an actual innings transition.
+    await c.tick(125)
+    await received(c.fans, 130)
+    await c.drained(130)
+    await stop()
+    await eventually(
+      async () => !(await a.status()).subscriber?.ready && !(await b.status()).subscriber?.ready,
+    )
+    const { runSummary } = await import('../../server/src/summary-worker.js')
+    const { syntheticWorker } = await import('../ai/summary.js')
+    assert.equal(await runSummary(c.db, syntheticWorker(), new AbortController().signal), 'ready')
+    await eventually(async () => c.fans.every((f) => f.summaries.length === 1))
+    for (const fan of c.fans) {
+      assert.equal(fan.summaries[0]?.innings, 1)
+      assert.equal(fan.cursor, 130)
+      assert.equal(fan.errors, 0)
+    }
+    console.log('Reconciled a summary on both hubs without Redis')
     return result
   } finally {
     try {

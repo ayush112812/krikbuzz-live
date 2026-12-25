@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Guests can read fan chat. Sending requires a signed-in account and a configured moderator. A separate worker can add commentary to existing deliveries. Guests can use Ask the Match with a configured planner. Live Ask quality, moderation and sustained capacity remain unverified. Innings recaps, offline reload and a public demo are still pending.
+The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Guests can read fan chat. Sending requires a signed-in account and a configured moderator. A separate worker can add commentary to existing deliveries. Guests can use Ask the Match with a configured planner. Live Ask quality, moderation and sustained capacity remain unverified. A separate worker can generate innings recaps. Offline reload and a public demo are still pending.
 
 ## Run locally
 
@@ -108,6 +108,14 @@ The normal development commands keep inference off. Every ball has a factual sco
 
 Run `npm.cmd run commentary -- --status` after migration to see queue counts and the oldest incomplete timestamps without making provider calls. See [operations](OPERATIONS.md#commentary-worker) for worker settings and [testing](TESTING.md#one-authorized-commentary-check) for the separate one-call check. The worker is intentionally absent from default Compose and dev startup.
 
+## Innings recaps
+
+Expand **Innings recaps** below the players. Each completed innings retains its score and final delivery number. When generation succeeds, the recap includes a narrative and exactly three highlights with delivery references. Pending, delayed and unavailable labels indicate incomplete AI work. Earlier games remain accessible after rollover.
+
+`GET /api/matches/demo/summaries` returns up to eight innings, newest first. Pass `?before=<finalSeq>` for the previous page. A distinct `innings_summary` WebSocket event carries a completed or failed job. Refresh the page of recaps on reconnect. No read triggers inference.
+
+Apply migrations through 0006. Generation stays off by default. See [worker controls](OPERATIONS.md#innings-recap-worker) and [controlled evaluations](TESTING.md#ai-evaluation).
+
 ## Shared inference limits
 
 Run `npm run db:migrate` before using the APIs or the opt-in provider checks. Both API instances use the same PostgreSQL reservations as background inference. Use identical limits in each process. The strict Groq adapter accepts `openai/gpt-oss-20b` and `openai/gpt-oss-120b`. Check access, usage outside this application and current quotas before enabling either model. A denied reservation leaves chat read-only for that request.
@@ -124,6 +132,8 @@ Codex implemented the production images, proxy, configuration validation, disabl
 
 Codex extended the moderation transport and added a shared reservation ledger. Isolated tests use synthetic responses to check redaction, cooldowns and concurrent reservations across database pools.
 
-Codex implemented commentary, recovery, feed updates and the fake-provider tests. Restricting the model to combinations of verified clauses limits stylistic variety and makes unsupported claims rejectable. The application never substitutes a generated-looking line on failure. Live samples and cost measurements are still needed.
+Codex implemented commentary, recovery, feed updates and the fake-provider tests. Restricting the model to combinations of verified clauses limits stylistic variety and makes unsupported claims rejectable. The application never substitutes a generated-looking line on failure. Broader samples and cost measurements are still needed.
 
 Codex implemented the Ask planner, server calculations, mobile view and verification fixtures. A small daily share exposed a reservation problem. Ask now has explicit minute limits and tests for insufficient daily budgets. Fixture results cannot establish live planning accuracy.
+
+Codex implemented recap ownership, scoring checks, structured generation, live updates, mobile views and AI evaluation fixtures. Load testing exposed an overly broad database projection. A scoreless chase needed another verified observation. Tests now exercise both. The owner separately ran one real commentary and one real Ask check. Live recap quality and moderation remain unverified.

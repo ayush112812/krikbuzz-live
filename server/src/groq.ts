@@ -124,14 +124,16 @@ export function groqProvider(apiKey: string, model: string, send: typeof fetch =
           type: 'json_schema',
           json_schema: {
             name:
-              feature === 'ask'
-                ? 'match_plan'
-                : feature === 'moderation'
-                  ? 'chat_moderation'
-                  : 'ball_commentary',
+              feature === 'summary'
+                ? 'innings_summary'
+                : feature === 'ask'
+                  ? 'match_plan'
+                  : feature === 'moderation'
+                    ? 'chat_moderation'
+                    : 'ball_commentary',
             strict: true,
             schema:
-              prompt.feature === 'ask'
+              'schema' in prompt
                 ? prompt.schema
                 : {
                     type: 'object',

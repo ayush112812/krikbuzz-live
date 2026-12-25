@@ -11,8 +11,8 @@ it('verifies the test database and limited role before applying migrations twice
     await migrateDatabase(pool)
     await migrateDatabase(pool)
     const rows = await pool.query('SELECT hash FROM drizzle.__drizzle_migrations')
-    expect(rows.rowCount).toBe(6)
-    expect(new Set(rows.rows.map((row) => row.hash)).size).toBe(6)
+    expect(rows.rowCount).toBe(7)
+    expect(new Set(rows.rows.map((row) => row.hash)).size).toBe(7)
   } finally {
     await pool.end()
   }

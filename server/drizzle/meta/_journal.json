@@ -43,6 +43,13 @@
       "when": 1798200957192,
       "tag": "0005_commentary_delivery",
       "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "7",
+      "when": 1798215956025,
+      "tag": "0006_summary_ownership",
+      "breakpoints": true
     }
   ]
 }

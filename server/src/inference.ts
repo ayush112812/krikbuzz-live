@@ -3,7 +3,7 @@ import { and, eq, sql } from 'drizzle-orm'
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres'
 import { aiRequests } from './schema.js'
 
-type Feature = 'commentary' | 'moderation' | 'ask'
+type Feature = 'commentary' | 'moderation' | 'ask' | 'summary'
 type Fault =
   | 'rate'
   | 'timeout'
@@ -32,7 +32,7 @@ export type Prompt = {
   maxTokens: number
 } & (
   | { feature: 'commentary' | 'moderation'; field: string; choices?: string[] }
-  | { feature: 'ask'; schema: Record<string, unknown> }
+  | { feature: 'ask' | 'summary'; schema: Record<string, unknown> }
 )
 type Usage = { inputTokens: number; outputTokens: number }
 export interface Provider {
@@ -76,6 +76,13 @@ export function limits(env: NodeJS.ProcessEnv, model: string) {
     commentary,
     moderation,
     ask,
+    summary: {
+      rpm: setting(env, 'AI_SUMMARY_RPM', 1),
+      rpd: setting(env, 'AI_SUMMARY_RPD', 3),
+      tpm: setting(env, 'AI_SUMMARY_TPM', 4000),
+      tpd: setting(env, 'AI_SUMMARY_TPD', 12000),
+      slots: 1,
+    },
     askMinute: { rpm: setting(env, 'AI_ASK_RPM', 1), tpm: setting(env, 'AI_ASK_TPM', 6000) },
   }
 }
@@ -125,14 +132,16 @@ export async function reserve(tx: NodePgDatabase, call: Call, budget: Limits) {
   having (grouping(model)=1 or model=${model}) and (grouping(feature)=1 or feature=${feature})`)
   for (const metric of ['slots', 'rpd', 'tpd', 'rpm', 'tpm'] as const) {
     const increment = metric === 'tpd' || metric === 'tpm' ? reserved : 1
-    const share = budget[feature] / 100
+    const share = feature === 'summary' ? 0 : budget[feature] / 100
     const ceiling = Math.min(budget.org[metric], budget.model[metric])
     // A whole structured request can exceed a small daily share prorated to one minute.
     // Use explicit burst limits, still inside BOTH rolling ceilings even on the first call.
     const allocation =
-      feature === 'ask' && (metric === 'rpm' || metric === 'tpm')
-        ? Math.min(ceiling, budget.askMinute[metric])
-        : ceiling * share
+      feature === 'summary'
+        ? Math.min(ceiling, budget.summary[metric])
+        : feature === 'ask' && (metric === 'rpm' || metric === 'tpm')
+          ? Math.min(ceiling, budget.askMinute[metric])
+          : ceiling * share
     const cap = metric === 'slots' ? Math.max(1, Math.round(allocation)) : Math.floor(allocation)
     // A scope with no prior calls has no GROUP BY row.
     if (

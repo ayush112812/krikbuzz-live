@@ -9,11 +9,13 @@ import { isolatedMatch } from './match-fixture.js'
 import { runOne } from '../server/src/commentary.js'
 import { simulated } from './commentary/fake.js'
 import { fixtureAsk } from './ask/fixture.js'
+import { syntheticWorker } from './ai/summary.js'
+import { runSummary } from '../server/src/summary-worker.js'
 
 // The browser runs through the real Vite proxy. Only the test process controls delivery timing.
 export const test = base.extend<{
   seed: number
-  play: (count?: number, format?: 'legacy' | 'commentary') => Promise<void>
+  play: (count?: number, format?: 'legacy' | 'commentary' | 'summary') => Promise<void>
 }>({
   seed: [1, { option: true }],
   play: [
@@ -33,6 +35,12 @@ export const test = base.extend<{
         await app.listen({ host: '127.0.0.1', port: fixture.port })
         let clock = Date.now()
         await use(async (count = 1, format) => {
+          if (format === 'summary') {
+            expect(
+              await runSummary(match.db, syntheticWorker(), new AbortController().signal),
+            ).toBe('ready')
+            return
+          }
           if (format === 'commentary') {
             expect(
               (await runOne(match.db, simulated(), new AbortController().signal, undefined, count))

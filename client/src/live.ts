@@ -3,6 +3,8 @@ import { createStore, useStore } from 'zustand'
 import { commentaryStore, type CommentaryStore } from './commentary.js'
 import {
   chatEvent,
+  inningsSummary,
+  type InningsSummary,
   chatSync,
   type ChatMessage,
   liveScoreFromSnapshot,
@@ -38,6 +40,7 @@ type Phase =
   | 'Unavailable'
 type State = {
   commentary: CommentaryStore
+  recap: InningsSummary | null
   phase: Phase
   match: Match | null
   retry: () => void
@@ -100,6 +103,7 @@ function advance(match: Timeline, ball: PublicBall): Timeline {
 function matchStore() {
   return createStore<State>(() => ({
     commentary: commentaryStore(),
+    recap: null,
     phase: 'Loading',
     match: null,
     retry: () => {},
@@ -242,6 +246,17 @@ function follow(store: ReturnType<typeof matchStore>) {
           const message = JSON.parse(event.data)
           const match = store.getState().match!
           const timeline = pending ?? match
+          if (message.type === 'innings_summary') {
+            const parsed = inningsSummary.safeParse(message)
+            if (
+              ready &&
+              parsed.success &&
+              parsed.data.matchId === 'demo' &&
+              parsed.data.finalSeq <= timeline.seq
+            )
+              store.setState({ recap: parsed.data })
+            return
+          }
           if (message.type === 'commentary') {
             store.getState().commentary.receive(message)
             return

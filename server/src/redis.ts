@@ -6,6 +6,7 @@ export const hint = z.strictObject({
   seq: z.int().positive().max(2147483647),
 })
 
+export const summaryChannel = (namespace: string) => 'krikbuzz:' + namespace + ':summaries'
 export function channel(namespace: string) {
   return 'krikbuzz:' + namespace + ':balls'
 }
