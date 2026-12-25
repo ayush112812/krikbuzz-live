@@ -40,7 +40,7 @@
     "smoke:ai": "npm run build:shared && node --import tsx tests/ai/smoke.ts",
     "test:unit": "npm run build:shared && vitest run tests/unit",
     "test:contract": "npm run build:shared && vitest run tests/contract",
-    "test:cricket": "node --import tsx tests/cricket/verify.ts",
+    "test:cricket": "npm run build:shared && node --import tsx tests/cricket/verify.ts",
     "test:persistence": "npm run build:shared && node --import tsx tests/simulation/persistence.ts",
     "test:timing": "npm run build:shared && node --import tsx tests/simulation/timing.ts",
     "test:live": "npm run build:shared && node --import tsx tests/realtime/check-live.ts",

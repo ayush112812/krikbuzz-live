@@ -1,3 +1,4 @@
+import { advanceCards, type Cards } from './cards.js'
 import { useEffect, useState } from 'react'
 import { createStore, useStore } from 'zustand'
 import { commentaryStore, type CommentaryStore } from './commentary.js'
@@ -22,6 +23,7 @@ export type Match = {
   title: string
   seq: number
   score: LiveScore
+  cards: Cards
   recent: PublicBall[]
   previous: MatchSnapshot['previousResult']
   finalBall: PublicBall | null
@@ -59,6 +61,7 @@ function snapshot(value: unknown): Match {
     title: demo.title,
     seq: demo.latestSeq,
     score: liveScoreFromSnapshot(demo),
+    cards: demo.scorecard.innings,
     recent: demo.recentBalls,
     previous: demo.previousResult,
     finalBall: null,
@@ -92,6 +95,7 @@ function advance(match: Timeline, ball: PublicBall): Timeline {
   return {
     ...match,
     score: after ?? { gameId, innings },
+    cards: advanceCards(match.cards, ball),
     seq: ball.seq,
     recent: ball.gameEnded ? [] : [...match.recent.slice(-23), ball],
     previous: ball.result ? { gameId: ball.gameId, result: ball.result } : match.previous,
@@ -228,7 +232,11 @@ function follow(store: ReturnType<typeof matchStore>) {
           }
           if (score.gameId !== pending.score.gameId || score.innings !== pending.score.innings)
             throw new Error('Inconsistent scorecard')
-          const match = { ...pending, score }
+          const match = {
+            ...pending,
+            score,
+            cards: pending.seq === boundary.seq ? boundary.cards : pending.cards,
+          }
           pending = boundary = undefined
           noteTime(match.lastBallAt)
           failures = 0

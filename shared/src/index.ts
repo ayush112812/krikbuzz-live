@@ -2,6 +2,8 @@ import { z } from 'zod'
 
 export * from './predictions.js'
 export * from './matches.js'
+export * from './roster.js'
+export * from './scorecard.js'
 export * from './chat.js'
 export * from './ask.js'
 export * from './summary.js'
