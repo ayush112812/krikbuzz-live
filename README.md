@@ -4,7 +4,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Guests can read fan chat. Sending requires a signed-in account and a configured moderator. Live moderation quality, commentary, Ask the Match, offline reload and the hosted demo remain unverified or pending.
+The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Guests can read fan chat. Sending requires a signed-in account and a configured moderator. A separate worker can add commentary to existing deliveries. Live provider access, language quality and sustained capacity remain unverified. Ask the Match, innings recaps, offline reload and a public demo are still pending.
 
 ## Run locally
 
@@ -78,7 +78,7 @@ Open **Chat** to read recent messages alongside the score. Scroll up to pause th
 
 Send `{"text":"What a shot!"}` to `POST /api/matches/:id/chat` with Bearer authentication. The server trims the text and accepts one line of up to 280 Unicode code points in a JSON body of at most 2,048 bytes. Extra fields, blank messages and invalid text return 400. Oversized bodies return 413. Missing or invalid credentials return 401 and unknown matches return 404. A committed message returns 201. A moderation block returns 422. Each account gets five attempts per rolling ten seconds across the APIs, including blocked and failed reviews. A sixth returns 429 with `Retry-After` in seconds. Unavailable moderation, storage or rate limiting returns 503. If a send loses its response, check recent chat before resending.
 
-Chat starts read-only. To enable paid moderation when authorized, set `CHAT_MODERATION_PROVIDER=groq` and supply `GROQ_API_KEY` privately in the ignored root `.env` before starting the APIs. `CHAT_MODERATION_MODEL` defaults to `openai/gpt-oss-20b`. Choose a model that supports strict JSON Schema and the adapter's reasoning settings. These settings are independent of other AI features. Only submitted text and the fixed review instructions go to Groq. See [verification](TESTING.md) for the optional provider check.
+Chat starts read-only. To enable paid moderation when authorized, set `CHAT_MODERATION_PROVIDER=groq` and supply `GROQ_API_KEY` privately in the ignored root `.env` before starting the APIs. `CHAT_MODERATION_MODEL` defaults to `openai/gpt-oss-20b`. Choose a model that supports strict JSON Schema and the adapter's reasoning settings. Moderation has its own opt-in and shares organization limits with commentary. Only submitted text and the fixed review instructions go to Groq. See [verification](TESTING.md) for the optional provider check.
 
 ## Reconnect check
 
@@ -91,6 +91,12 @@ node scripts/check-live.mjs http://127.0.0.1:3000
 The check reads the demo score, receives two deliveries and disconnects for seven seconds. It checks that HTTP history reaches the last sequence observed before the request, compares delivery facts with the WebSocket replay and checks the next sequence. Commentary can change while a fan is away. For isolated local checks, start the [test services](TESTING.md) and run `npm.cmd run test:live` or `npm.cmd run test:ws50`. The latter checks 50 clients and a group reconnect across games.
 
 For the two-process checks, run `npm.cmd run test:integration` with the test containers up. Run `npm.cmd run test:distributed` for 25 clients per API over 50 live deliveries, followed by cross-instance reconnects, a hub restart and a temporary Redis outage. These commands start their own isolated processes. The fault check replaces only its temporary Redis container.
+
+## Ball commentary
+
+The normal development commands keep inference off. Every ball has a factual score and a commentary status. A late `type: "commentary"` frame with the same `matchId` and `seq` updates one line, including in a paused feed. HTTP history contains the current text. A blank pending or unavailable line is incomplete. Only a `ball` advances the replay cursor.
+
+Run `npm.cmd run commentary -- --status` after migration to see queue counts and the oldest incomplete timestamps without making provider calls. See [operations](OPERATIONS.md#commentary-worker) for worker settings and [testing](TESTING.md#one-authorized-commentary-check) for the separate one-call check. The worker is intentionally absent from default Compose and dev startup.
 
 ## Shared inference limits
 
@@ -107,3 +113,5 @@ Codex traced delivery delays during prediction bursts and reproduced a stale lea
 Codex implemented the production images, proxy, configuration validation, disabled-chat state and local rehearsal. Reviewing the readiness probe exposed a risk of losing guest routing during Redis outages. The proxy uses process health and the tests check dependency failures separately.
 
 Codex extended the moderation transport and added a shared reservation ledger. Isolated tests use synthetic responses to check redaction, cooldowns and concurrent reservations across database pools.
+
+Codex implemented commentary, recovery, feed updates and the fake-provider tests. Restricting the model to combinations of verified clauses limits stylistic variety and makes unsupported claims rejectable. The application never substitutes a generated-looking line on failure. Live samples and cost measurements are still needed.

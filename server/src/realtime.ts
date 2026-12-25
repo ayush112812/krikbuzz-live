@@ -1,5 +1,5 @@
 import type { FastifyInstance } from 'fastify'
-import { eq } from 'drizzle-orm'
+import { eq, sql } from 'drizzle-orm'
 import { chatHeads, matches as matchRows } from './schema.js'
 import { chatChannel } from './chat.js'
 import type { PoolClient } from 'pg'
@@ -173,7 +173,11 @@ export function registerRealtime(
       await hooks?.registered?.(socket)
       if (socket.readyState !== WebSocket.OPEN) return
       const [snapshot] = await db
-        .select({ through: matchRows.latestSeq, chat: chatHeads.latest })
+        .select({
+          through: matchRows.latestSeq,
+          chat: chatHeads.latest,
+          commentary: sql<number>`(select coalesce(max(position),0) from commentary_events where match_id=${id})`,
+        })
         .from(matchRows)
         .leftJoin(chatHeads, eq(chatHeads.matchId, matchRows.id))
         .where(eq(matchRows.id, id))
@@ -181,7 +185,7 @@ export function registerRealtime(
       if (!snapshot) return socket.close(4404, 'Match not found')
       const { through, chat } = snapshot
       if (since > through) return socket.close(4409, 'Refresh match snapshot')
-      const end = match.captured(through)
+      const end = match.captured(through, snapshot.commentary)
       match.chat.start(chat ?? 0)
       startListener()
       await hooks?.captured?.(through)

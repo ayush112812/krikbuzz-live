@@ -17,6 +17,7 @@ export class ProviderError extends Error {
   constructor(
     readonly kind: Fault,
     readonly waitMs = 0,
+    readonly usage?: Usage,
   ) {
     super(kind)
   }
@@ -161,6 +162,7 @@ export async function invoke<T>(call: Call, signal: AbortSignal, validate: (valu
       throw new ProviderError('invalid')
     }
   } catch (error) {
+    if (error instanceof ProviderError) usage ??= error.usage
     const fault = signal.aborted
       ? new ProviderError(signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled')
       : error instanceof ProviderError

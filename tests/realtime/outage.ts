@@ -5,6 +5,8 @@ import { once } from 'node:events'
 import { createServer } from 'node:net'
 import { promisify } from 'node:util'
 import { ballsResponse } from '@krikbuzz/shared'
+import { runOne } from '../../server/src/commentary.js'
+import { simulated } from '../commentary/fake.js'
 import { readBallBatch } from '../../server/src/replay.js'
 import { cluster, eventually, received } from './cluster.js'
 import { completeSession, validLatency } from './session.js'
@@ -164,6 +166,27 @@ export async function outage() {
       overBudget: latency.filter((ms) => ms >= 1000).length,
     }
     console.log(JSON.stringify({ outage: result }))
+    await stop()
+    await eventually(async () => !(await a.status()).subscriber?.ready)
+    const line = await runOne(c.db, simulated(), new AbortController().signal, undefined, 4)
+    assert.equal(line.kind, 'ready')
+    await eventually(async () => c.fans.every((f) => f.commentary.length === 1))
+    for (const fan of c.fans) {
+      assert.equal(fan.commentary[0]!.seq, 4)
+      assert.equal(fan.cursor, 5)
+    }
+    await start()
+    await eventually(healthy)
+    const updated = await readBallBatch(c.db, 'demo', 3, 5)
+    for (const h of hubs) {
+      const response = await fetch(h.origin + '/api/matches/demo/balls?since=3')
+      assert.deepEqual(ballsResponse.parse(await response.json()).balls, updated)
+      const [rejoined] = await c.connect(h.origin, 3, 1, 5)
+      assert.deepEqual(
+        rejoined!.receipts.map((r) => r.ball),
+        updated,
+      )
+    }
     return result
   } finally {
     try {

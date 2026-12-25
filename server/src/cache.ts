@@ -28,9 +28,9 @@ local previous = redis.call('HGET', data, seq)
 if redis.call('ZCARD', index) ~= redis.call('HLEN', data) then
   redis.call('DEL', index, data)
 end
-if previous and ARGV[5] ~= 'ready' then
+if previous and ARGV[5] ~= 'ready' and ARGV[5] ~= 'failed' then
   local ok, ball = pcall(cjson.decode, previous)
-  if ok and type(ball) == 'table' and ball.commentaryStatus == 'ready' then payload = previous end
+  if ok and type(ball) == 'table' and (ball.commentaryStatus == 'ready' or ball.commentaryStatus == 'failed') then payload = previous end
 end
 redis.call('ZADD', index, seq, seq)
 redis.call('HSET', data, seq, payload)
@@ -130,6 +130,19 @@ export function recentBalls(link: RedisLink, namespace: string) {
       return undefined
     }
   }
-  return { write, read, status: () => ({ hits, misses }) }
+  async function enrich(ball: PublicBall) {
+    const { index, data } = cacheKeys(namespace, ball.matchId)
+    await link.run((c) =>
+      c.eval(
+        `
+      if redis.call('ZSCORE', KEYS[1], ARGV[1]) == ARGV[1] and redis.call('HEXISTS', KEYS[2], ARGV[1]) == 1 then
+        return redis.call('HSET', KEYS[2], ARGV[1], ARGV[2])
+      end
+      return 0`,
+        { keys: [index, data], arguments: [String(ball.seq), JSON.stringify(ball)] },
+      ),
+    )
+  }
+  return { write, read, enrich, status: () => ({ hits, misses }) }
 }
 export type RecentBalls = ReturnType<typeof recentBalls>

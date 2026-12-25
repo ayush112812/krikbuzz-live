@@ -82,6 +82,66 @@ During the first `test:mixed` run a Docker image build overlapped the workload. 
 
 The first browser run passed 39 of 40 cases. The held-history test waited for a login invitation before releasing the response containing the chat mode. The updated test requires that the invitation be absent during the hold and visible after the moderated response. It still checks the intervening live message and both acknowledgement orders. All 40 Edge cases passed on the repeat.
 
+## Commentary verification
+
+Run the unit, integration and browser commands above without keys. The tests cover real PostgreSQL locking and commit order, expired and cancelled work, a stale completion, shared limits, a scored prediction, the end of an innings and game, late cache writes, paused feed updates and reconnect. The Redis restart test includes a second outage during an enrichment. Fake completions are test data only.
+
+Run the following separately with the isolated services available. Each run uses the same 217-ball prefill, 50 live balls and two groups of 25 clients as the direct distributed test. The harness delays the first claim on each new sequence by one second to preserve the entire original delivery latency assertion. It uses a separate database pool, enlarged fixture-only limits and overlapping one-sequence jobs. Slow calls span the next commit. Checks compare the complete initial pending ball, the terminal database state and each individual socket enrichment. Failed calls are first attempts only. Retry timing and exhaustion have separate integration coverage.
+
+```powershell
+npm.cmd run test:distributed -- --stable --commentary=normal
+npm.cmd run test:distributed -- --stable --commentary=slow
+npm.cmd run test:distributed -- --stable --commentary=failed
+```
+
+Local trials with Node 24.24.0 used the equivalent direct `node --import tsx tests/realtime/distributed.ts` commands after building shared types. Times are milliseconds. The ball columns measure from immediately before COMMIT to receipt. The interval column measures consecutive commit acknowledgements. The reference row is historical. The remaining rows are local synthetic trials without TLS. Other local verification overlapped portions of these runs, so differences cannot be attributed solely to AI.
+
+| Condition                | Call median | Ball median |   p95 |   p99 |   Max | Max interval | Line receipts |
+| ------------------------ | ----------: | ----------: | ----: | ----: | ----: | -----------: | ------------: |
+| Prior direct two-hub run |           — |       11.93 | 27.40 | 49.34 | 55.06 |      2534.04 |             — |
+| 100 ms success           |         106 |       13.34 | 25.27 | 61.96 | 63.34 |      2550.51 |          2500 |
+| 3400 ms success          |        3407 |       11.47 | 33.43 | 73.95 | 75.52 |      2561.80 |          2500 |
+| 3400 ms server failure   |        3406 |       12.91 | 40.77 | 47.92 | 50.75 |      2579.62 |             0 |
+
+All 2,500 ball receipts in each trial matched with no gaps, duplicates, inversions or receipts reaching one second. Both success trials completed 50 lines. The failure trial left 50 pending jobs. The slow trial's maximum was 20.46 ms higher than the reference. These results establish neither sustained worker throughput under real quotas nor timing on the deployed link. Initial fixtures exposed awkward wording for multiple extras. The validator and generated vocabulary now keep the quantity beside the extra type.
+
+### One authorized commentary check
+
+Only after separate approval for **one** Groq request, use a fresh PowerShell 7 session in the project root. Use Node 24, installed dependencies, a migrated local development database and the same limits as the other processes. Confirm the selected model, remaining allowance and provider billing settings. Keep continuous inference and moderation off. Do not store opt-in flags or the key in the command history.
+
+```powershell
+docker compose up -d --wait postgres
+npm.cmd run db:migrate
+if ($LASTEXITCODE) { throw 'Migration failed' }
+$privateKey = Read-Host 'Groq key' -AsSecureString
+try {
+  $env:GROQ_API_KEY = [Net.NetworkCredential]::new('', $privateKey).Password
+  $env:COMMENTARY_PROVIDER = 'groq'
+  $env:COMMENTARY_MODEL = 'openai/gpt-oss-20b'
+  $env:COMMENTARY_SMOKE_OPT_IN = 'one'
+  npm.cmd run smoke:commentary
+  if ($LASTEXITCODE) { throw 'Commentary verification failed' }
+} finally {
+  Remove-Item Env:GROQ_API_KEY, Env:COMMENTARY_PROVIDER, Env:COMMENTARY_MODEL, Env:COMMENTARY_SMOKE_OPT_IN -ErrorAction SilentlyContinue
+  $privateKey.Dispose()
+}
+```
+
+The separate script uses one synthetic boundary scored by the cricket engine. It reserves and accounts in local PostgreSQL, never selects a queued ball, never retries, refuses CI and production, and prints validation status, model, latency and usage when available. A denied reservation makes zero calls. A missing usage field is unknown. If a response or commit is lost, check the provider console before any further authorized test. No real provider verification has been performed.
+
+### Capacity planning
+
+Illustrative assumptions only. Each cell gives requests and total input plus output tokens. Allow one commentary call per 2.5 seconds at 300 input and 100 output tokens, one moderated message per minute at 250 plus 50, and six questions per hour with two calls each totaling 1,200 plus 300 per question. The Ask design is pending. No measured token counts, retries, historical jobs, summaries, audio or pricing are included.
+
+| Duration |              Commentary |          Moderation |               Ask |
+| -------- | ----------------------: | ------------------: | ----------------: |
+| 1 hour   |         1,440 / 576,000 |         60 / 18,000 |        12 / 9,000 |
+| 24 hours |     34,560 / 13,824,000 |     1,440 / 432,000 |     288 / 216,000 |
+| 7 days   |    241,920 / 96,768,000 |  10,080 / 3,024,000 | 2,016 / 1,512,000 |
+| 30 days  | 1,036,800 / 414,720,000 | 43,200 / 12,960,000 | 8,640 / 6,480,000 |
+
+At this assumed size commentary alone needs 24 requests and 9,600 tokens per minute. An allowance of 10 requests per minute, 100 per day, 8,000 tokens per minute and 200,000 daily cannot sustain the demo. Even assigning the entire daily request allowance to commentary leaves 34,460 deliveries uncovered. For N historical lines allow another N calls and 400N tokens per pass under these assumptions. Three attempts could triple those numbers. Confirm actual input, reasoning, output, pricing, traffic, concurrent capacity and a hard spending ceiling before any activation.
+
 ## Moderation checks
 
 `test:chat` selects moderation and chat cases already included in the unit and integration suites. They use injected decisions, synthetic HTTP responses and isolated local storage. The distributed outage phase checks that neither hub requests moderation when Redis is unavailable. Browser tests exercise the real API through the local Vite proxy. These tests measure integration behavior. They cannot establish model quality, account access, quotas or provider latency.
@@ -99,7 +159,7 @@ try {
 }
 ```
 
-The command checks English cricket vocabulary, Hindi, Hinglish and a targeted threat. It stops on a provider failure, never retries and exits nonzero on a mismatch. It runs separately from startup, installation, tests and hosted CI. No live result is claimed.
+The command checks English cricket vocabulary, Hindi, Hinglish and a targeted threat. It uses the migrated local database and waits 61 seconds between cases to respect the shared minute budget. It stops on a provider failure, never retries and exits nonzero on a mismatch. It runs separately from startup, installation, tests and hosted CI. No live result is claimed.
 
 The focused chat run passed six unit and eight integration cases. It exposed an omitted history cursor defaulting to zero, which selected the oldest 40 messages. The regression checks that omission returns positions 6–45 while explicit zero returns 1–40, including a low identity committed after a larger one. Concurrent sends on two hubs yielded five successes and one 429, with only five reviews. A second user spent an independent window on five blocked reviews. The first user could send again after ten seconds.
 

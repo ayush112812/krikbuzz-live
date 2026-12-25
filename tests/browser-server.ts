@@ -6,11 +6,13 @@ import { advanceMatch, intervalMs } from '../server/src/writer.js'
 import { fixture, testStorage } from './fixture.js'
 import { fixtureModerator } from './moderation/fixture.js'
 import { isolatedMatch } from './match-fixture.js'
+import { runOne } from '../server/src/commentary.js'
+import { simulated } from './commentary/fake.js'
 
 // The browser runs through the real Vite proxy. Only the test process controls delivery timing.
 export const test = base.extend<{
   seed: number
-  play: (count?: number, format?: 'legacy') => Promise<void>
+  play: (count?: number, format?: 'legacy' | 'commentary') => Promise<void>
 }>({
   seed: [1, { option: true }],
   play: [
@@ -28,6 +30,13 @@ export const test = base.extend<{
         await app.listen({ host: '127.0.0.1', port: fixture.port })
         let clock = Date.now()
         await use(async (count = 1, format) => {
+          if (format === 'commentary') {
+            expect(
+              (await runOne(match.db, simulated(), new AbortController().signal, undefined, count))
+                .kind,
+            ).toBe('ready')
+            return
+          }
           for (let i = 0; i < count; i++) {
             clock += intervalMs
             // Create the older wire format before the fixture commits and notifies viewers.

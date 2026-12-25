@@ -4,6 +4,7 @@ import { databaseTimeout } from './transaction.js'
 import { highWater, readBallBatch } from './replay.js'
 import { readLeaderboard } from './predictions.js'
 import { chatRoom } from './chat-room.js'
+import { commentaryPage } from './enrichment.js'
 import type { RealtimeOptions } from './realtime.js'
 import type { Subscription } from './subscription.js'
 
@@ -30,6 +31,30 @@ export function dispatcher(
   let boardPending = false
   let readingBoard = false
   let lastStandings = ''
+  let position = 0
+  let readingLines = false
+  let lineFailures = 0
+  let lines: NodeJS.Timeout | undefined
+
+  // Read only committed terminal transitions. A slow enrichment read cannot
+  // occupy the reserved live session or hold up the ball drain.
+  async function refreshCommentary() {
+    if (readingLines || !fans.size) return
+    readingLines = true
+    try {
+      const page = await commentaryPage(boardDb, matchId, position)
+      for (const { event, next } of page) {
+        if (next !== position + 1) throw new Error('Missing enrichment')
+        const frame = JSON.stringify(event)
+        for (const fan of fans) fan.commentary(event.seq, frame)
+        position = next
+      }
+    } catch {
+      if (++lineFailures % 20 === 1) log.warn('Commentary reconciliation failed')
+    } finally {
+      readingLines = false
+    }
+  }
 
   // Coalesce over boundaries separately. A slow or failed ranking read must
   // neither delay the next ball nor cause that ball to be replayed.
@@ -70,6 +95,7 @@ export function dispatcher(
       lag: target - (cursor ?? target),
       fans: fans.size,
       chat: chat.status(),
+      commentary: { position, failures: lineFailures },
     }
   }
 
@@ -122,13 +148,15 @@ export function dispatcher(
     if (!running) void drain()
   }
 
-  function captured(through: number) {
+  function captured(through: number, commentary = 0) {
     if (cursor === undefined) {
       // The first captured snapshot covers all earlier history. Other initial
       // reads may complete in reverse order, so each replay also covers cursor.
       cursor = through
       target = through
       timer = setInterval(wake, pollMs)
+      position = commentary
+      lines = setInterval(refreshCommentary, 1000)
     } else if (through > cursor) wake()
     return Math.max(through, cursor)
   }
@@ -141,6 +169,7 @@ export function dispatcher(
     status,
     stop: () => {
       clearInterval(timer)
+      clearInterval(lines)
       chat.stop()
     },
   }

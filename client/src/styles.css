@@ -575,6 +575,21 @@ table + table,
   justify-self: center;
 }
 
+.commentary {
+  display: block;
+  grid-column: 1 / -1;
+  font-size: 0.875rem;
+  line-height: 1.25rem;
+  min-block-size: 2.5rem;
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 24rem) {
+  .commentary {
+    min-block-size: 3.75rem;
+  }
+}
+
 @media (min-width: 40rem) {
   .over-row,
   .chase,

@@ -1,4 +1,6 @@
-import { useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
+import { useStore } from 'zustand'
+import type { CommentaryStore } from './commentary.js'
 import type { PublicBall } from '@krikbuzz/shared'
 import type { Match } from './live.js'
 
@@ -25,7 +27,33 @@ export function Outcome({ ball }: { ball: PublicBall }) {
   )
 }
 
-function Entry({ ball }: { ball: PublicBall }) {
+type LineProps = { ball: PublicBall; commentary: CommentaryStore }
+export function Line({ ball, commentary }: LineProps) {
+  const event = useStore(commentary.lines, (lines) => lines.get(ball.seq))
+  const pending = ball.commentaryStatus === 'processing' || ball.commentaryStatus === 'pending'
+  useEffect(
+    () => (pending ? commentary.track(ball.seq) : undefined),
+    [pending, commentary, ball.seq],
+  )
+  const current = pending && event ? event : ball
+  const ready = current.commentaryStatus === 'ready' && current.commentary
+  return (
+    <span className={'commentary ' + (ready ? 'text-slate-800' : 'text-slate-500')}>
+      {ready ? (
+        <>
+          <span className="sr-only">AI commentary. </span>
+          {ready}
+        </>
+      ) : current.commentaryStatus === 'failed' ? (
+        'Commentary unavailable'
+      ) : (
+        'Commentary pending'
+      )}
+    </span>
+  )
+}
+
+const Entry = memo(function Entry({ ball, commentary }: LineProps) {
   const { score } = ball
   return (
     <li className="delivery" value={ball.seq}>
@@ -43,11 +71,12 @@ function Entry({ ball }: { ball: PublicBall }) {
       <span className="text-sm font-semibold">
         {score.runs}/{score.wickets}
       </span>
+      <Line ball={ball} commentary={commentary} />
     </li>
   )
-}
+})
 
-export function Feed({ match }: { match: Match }) {
+export function Feed({ match, commentary }: { match: Match; commentary: CommentaryStore }) {
   const [paused, setPaused] = useState<Match | null>(null)
   const list = useRef<HTMLOListElement>(null)
   const { recent, score } = paused ?? match
@@ -91,7 +120,7 @@ export function Feed({ match }: { match: Match }) {
           }}
         >
           {recent.toReversed().map((ball) => (
-            <Entry key={ball.seq} ball={ball} />
+            <Entry key={ball.seq} ball={ball} commentary={commentary} />
           ))}
         </ol>
       ) : (

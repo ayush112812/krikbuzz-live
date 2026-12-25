@@ -18,6 +18,51 @@ async function sequence(page: Page, end: number, size = Math.min(end, 24)) {
   ).toEqual(Array.from({ length: size }, (_, index) => end - index))
 }
 
+test('updates a paused row in place and repairs a missed line on reconnect', async ({
+  page,
+  play,
+  context,
+}) => {
+  await page.setViewportSize({ width: 360, height: 740 })
+  await play(8)
+  await page.routeWebSocket(/\/ws\?/, (socket) => {
+    const upstream = socket.connectToServer()
+    upstream.onMessage((frame) => {
+      socket.send(frame)
+      if (JSON.parse(frame.toString()).type === 'commentary') socket.send(frame)
+    })
+  })
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  const list = page.getByRole('list', { name: 'Recent deliveries' })
+  const row = feed(page).first()
+  await expect(row).toContainText('Commentary pending')
+  await list.evaluate((el) => {
+    el.scrollTop = 70
+  })
+  await expect(page.getByRole('button', { name: 'Show latest' })).toBeVisible()
+  const height = await row.evaluate((el) => el.clientHeight)
+  const score = page.getByRole('region', { name: 'Score' })
+  const initial = await score.innerText()
+  await play(8, 'commentary')
+  await expect(row).toContainText(/Six off|hits a six|maximum|clears the ropes/)
+  expect(await row.evaluate((el) => el.clientHeight)).toBe(height)
+  expect(await list.evaluate((el) => el.scrollTop)).toBe(70)
+  expect(await score.innerText()).toBe(initial)
+  await sequence(page, 8)
+  await context.setOffline(true)
+  await expect(status(page)).toHaveText('Offline')
+  await play(7, 'commentary')
+  await play(2)
+  await context.setOffline(false)
+  await expect(status(page)).toHaveText('Live')
+  await sequence(page, 8)
+  await expect(feed(page).nth(1)).toContainText('AI commentary.')
+  await page.getByRole('button', { name: 'Show latest' }).click()
+  await sequence(page, 10)
+  await expect(feed(page).nth(3)).toContainText('AI commentary.')
+})
+
 function watchSockets(page: Page) {
   const cursors: number[] = []
   const events: number[] = []

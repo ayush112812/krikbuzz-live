@@ -20,6 +20,7 @@ export function subscription(
   let buffering = true
   let refreshChat = 0
   let refreshBoard: string | undefined
+  const lines = new Map<number, string>()
   const open = () => socket.readyState === WebSocket.OPEN
 
   function send(payload: string) {
@@ -69,11 +70,14 @@ export function subscription(
         }
         if (!send(payload)) return
         lastSent = ball.seq
+        if (ball.commentaryStatus === 'ready' || ball.commentaryStatus === 'failed')
+          lines.delete(ball.seq)
       }
     }
     // No await between observing an empty range and switching to live sends.
     buffering = false
     send(JSON.stringify({ type: 'ready', matchId, through: lastSent }))
+    flush()
   }
 
   function offer(seq: number, payload: string) {
@@ -103,6 +107,21 @@ export function subscription(
       refreshChat = position
     else send(frame)
   }
+  function commentary(seq: number, frame: string) {
+    if (!open()) return
+    if (
+      !buffering &&
+      seq <= lastSent &&
+      socket.bufferedAmount + Buffer.byteLength(frame) <= maxBytes / 4
+    )
+      send(frame)
+    else {
+      // A bounded queue protects replay and slow readers. The browser also
+      // reconciles visible pending lines over HTTP.
+      if (lines.size >= 64) lines.delete(lines.keys().next().value!)
+      lines.set(seq, frame)
+    }
+  }
   function flush() {
     if (buffering || !open() || socket.bufferedAmount > maxBytes / 4) return
     if (refreshBoard) {
@@ -113,8 +132,14 @@ export function subscription(
       send(JSON.stringify({ type: 'chat_sync', matchId, through: refreshChat }))
       refreshChat = 0
     }
+    for (const [seq, frame] of lines) {
+      if (seq > lastSent || socket.bufferedAmount + Buffer.byteLength(frame) > maxBytes / 4)
+        continue
+      lines.delete(seq)
+      send(frame)
+    }
   }
-  return { offer, replay, failed, leaderboard, chat, flush }
+  return { offer, replay, failed, leaderboard, chat, commentary, flush }
 }
 
 export type Subscription = ReturnType<typeof subscription>

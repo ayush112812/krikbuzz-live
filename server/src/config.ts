@@ -58,10 +58,15 @@ export interface Config {
 
 export function readStorageConfig(
   env: NodeJS.ProcessEnv,
-  purpose: 'runtime' | 'migration' = 'runtime',
+  purpose: 'runtime' | 'migration' | 'commentary' = 'runtime',
 ) {
   const schema = purpose === 'migration' ? migration : production
-  const parsed = (env.NODE_ENV === 'production' ? schema : local).safeParse(env)
+  const base = env.NODE_ENV === 'production' ? schema : local
+  const parsed = (
+    purpose === 'commentary'
+      ? base.extend({ AI_ENABLED: z.enum(['true', 'false']).default('false') })
+      : base
+  ).safeParse(env)
   if (!parsed.success) {
     const fields = parsed.error.issues.map((issue) => issue.path[0])
     throw new Error('Invalid configuration for ' + fields.join(', '))

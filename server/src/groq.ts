@@ -15,9 +15,11 @@ import {
 import { matchTransaction } from './transaction.js'
 
 const tokens = z.int().nonnegative().max(1_000_000)
-const completion = z.object({
+const metadata = z.object({
   model: z.string().optional(),
   usage: z.object({ prompt_tokens: tokens, completion_tokens: tokens }).optional(),
+})
+const completion = z.object({
   choices: z
     .array(
       z.object({
@@ -81,15 +83,19 @@ async function readResponse(response: Response, signal: AbortSignal, model: stri
       if (bytes > maxBytes) throw new ProviderError('invalid')
       text += decoder.decode(value, { stream: true })
     }
-    const data = completion.parse(JSON.parse(text + decoder.decode()))
-    if (data.model && data.model !== model) throw new ProviderError('configuration')
-    const { usage } = data
-    return {
-      value: JSON.parse(data.choices[0]!.message.content) as unknown,
-      waitMs,
-      ...(usage && {
-        usage: { inputTokens: usage.prompt_tokens, outputTokens: usage.completion_tokens },
-      }),
+    const raw: unknown = JSON.parse(text + decoder.decode())
+    const data = metadata.parse(raw)
+    const usage = data.usage && {
+      inputTokens: data.usage.prompt_tokens,
+      outputTokens: data.usage.completion_tokens,
+    }
+    if (data.model && data.model !== model) throw new ProviderError('configuration', waitMs, usage)
+    try {
+      const value: unknown = JSON.parse(completion.parse(raw).choices[0]!.message.content)
+      return { value, waitMs, ...(usage && { usage }) }
+    } catch {
+      // Even a refused or truncated generation can be billable.
+      throw new ProviderError('invalid', waitMs, usage)
     }
   } catch (error) {
     if (error instanceof ProviderError) throw error

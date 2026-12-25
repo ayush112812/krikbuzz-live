@@ -27,6 +27,10 @@ async function start() {
   assert.match(stack.prepare(), /Demo created/)
   assert.match(stack.prepare(), /Existing demo preserved/)
   assert.equal(sql('select count(*) from drizzle.__drizzle_migrations'), '6')
+  const worker = ['run', '--rm', '--no-deps', '-T', 'tools', 'node', 'server/dist/commentate.js']
+  assert.match(stack.run(worker).toString(), /Commentary disabled/)
+  assert.deepEqual(JSON.parse(stack.run([...worker, '--status']).toString()), [])
+  assert.equal(sql('select count(*) from ai_requests'), '0')
   assert.equal(sql("select has_schema_privilege('krikbuzz','public','CREATE')"), 'f')
   stack.run(
     [

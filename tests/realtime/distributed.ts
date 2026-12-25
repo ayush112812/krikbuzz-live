@@ -14,6 +14,7 @@ import { clock, observePool } from './probes.js'
 import { predictionLoad, windowKey } from './prediction-load.js'
 import { chatLoad } from './chat-load.js'
 import { viewers } from './viewers.js'
+import { commentaryLoad } from './commentary-load.js'
 
 async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
   const started = clock()
@@ -36,6 +37,7 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
   const commits: Commit[] = []
   let simulator: Promise<void> | undefined
   let writerFailures = 0
+  let ai: Awaited<ReturnType<typeof commentaryLoad>> | undefined
   let timeouts = 0
   let views: Awaited<ReturnType<typeof viewers>> | undefined
   let load: Awaited<ReturnType<typeof predictionLoad>> | undefined
@@ -75,6 +77,8 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     const conversation = chat ? chatLoad(c, origins, tokens) : undefined
     if (browsing) views = await viewers(origins, tokens, since, chat)
     if (loaded) load = await predictionLoad(c, origins, tokens, views)
+    const mode = process.argv.find((a) => a.startsWith('--commentary='))?.split('=')[1]
+    if (mode) ai = await commentaryLoad(c, mode)
     const ready = clock()
     simulator = runSimulator(async () => {
       try {
@@ -84,6 +88,7 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
         })
         if (result.kind === 'committed') {
           commits.push({ seq: result.seq, before, ack: performance.now() })
+          ai?.offer(result.seq)
           beats.push({
             seq: result.seq,
             before: host,
@@ -109,7 +114,9 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     )
     await delay(1500)
     const writerMetrics = writer.report()
-    const ledger = await readBallBatch(c.db, 'demo', since, through)
+    const ledger = ai
+      ? await ai.verify(since, through)
+      : await readBallBatch(c.db, 'demo', since, through)
     assert.deepEqual(
       commits.map((t) => t.seq),
       ledger.map((b) => b.seq),
@@ -278,6 +285,7 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     load?.stop()
     stop.abort()
     await simulator
+    await ai?.close()
     await c.close()
   }
 }

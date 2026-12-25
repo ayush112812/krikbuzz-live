@@ -119,6 +119,18 @@ export const socketReady = z.strictObject({
   through: count,
 })
 
+const reference = { type: z.literal('commentary'), matchId: z.string(), seq: count.positive() }
+export const commentaryEvent = z.discriminatedUnion('commentaryStatus', [
+  z.strictObject({
+    ...reference,
+    commentaryStatus: z.literal('ready'),
+    commentary: z.string().min(1).max(112),
+  }),
+  z.strictObject({ ...reference, commentaryStatus: z.literal('failed'), commentary: z.null() }),
+])
+export const commentaryHistory = z.array(commentaryEvent).max(25)
+export type CommentaryEvent = z.infer<typeof commentaryEvent>
+
 export const deliveryDetails = z.object({
   delivery: attempts.positive(),
   freeHit: z.boolean(),

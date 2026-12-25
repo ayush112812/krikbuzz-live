@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { createStore, useStore } from 'zustand'
+import { commentaryStore, type CommentaryStore } from './commentary.js'
 import {
   chatEvent,
   chatSync,
@@ -36,6 +37,7 @@ type Phase =
   | 'Delayed'
   | 'Unavailable'
 type State = {
+  commentary: CommentaryStore
   phase: Phase
   match: Match | null
   retry: () => void
@@ -97,6 +99,7 @@ function advance(match: Timeline, ball: PublicBall): Timeline {
 
 function matchStore() {
   return createStore<State>(() => ({
+    commentary: commentaryStore(),
     phase: 'Loading',
     match: null,
     retry: () => {},
@@ -239,6 +242,10 @@ function follow(store: ReturnType<typeof matchStore>) {
           const message = JSON.parse(event.data)
           const match = store.getState().match!
           const timeline = pending ?? match
+          if (message.type === 'commentary') {
+            store.getState().commentary.receive(message)
+            return
+          }
           if (message.type === 'chat') {
             const item = chatEvent.safeParse(message)
             if (ready && item.success && item.data.matchId === 'demo') {
@@ -333,5 +340,18 @@ function follow(store: ReturnType<typeof matchStore>) {
 export function useLiveMatch() {
   const [store] = useState(matchStore)
   useEffect(() => follow(store), [store])
-  return useStore(store)
+  const state = useStore(store)
+  const { commentary, connection } = state
+  useEffect(() => {
+    if (!connection) return
+    const controller = new AbortController()
+    const refresh = () => void commentary.reconcile(controller.signal)
+    refresh()
+    const interval = window.setInterval(refresh, 30000)
+    return () => {
+      controller.abort()
+      window.clearInterval(interval)
+    }
+  }, [commentary, connection])
+  return state
 }

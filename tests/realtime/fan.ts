@@ -1,5 +1,7 @@
 import {
   chatEvent,
+  commentaryEvent,
+  type CommentaryEvent,
   chatSync,
   type ChatMessage,
   leaderboardEvent,
@@ -17,6 +19,7 @@ export class Fan {
   chat: { message: ChatMessage; at: number }[] = []
   chatSync = 0
   boards: LeaderboardEvent[] = []
+  commentary: CommentaryEvent[] = []
   receipts: Receipt[] = []
   cursors: number[] = []
   ready: { through: number; duration: number } | undefined
@@ -62,6 +65,12 @@ export class Fan {
           const { through, matchId } = socketReady.parse(message)
           if (this.ready || through !== this.cursor || matchId !== 'demo') this.errors++
           this.ready = { through, duration: at - started }
+          return
+        }
+        if (message.type === 'commentary') {
+          const item = commentaryEvent.parse(message)
+          if (!this.ready || item.matchId !== 'demo' || item.seq > this.cursor) this.errors++
+          this.commentary.push(item)
           return
         }
         if (message.type === 'chat') {

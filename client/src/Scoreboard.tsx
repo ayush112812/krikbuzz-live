@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react'
 import { Chat } from './Chat.js'
 import { Ground } from './Ground.js'
 import { useLiveMatch, type Match } from './live.js'
-import { Feed, Outcome } from './Feed.js'
+import { Feed, Outcome, Line } from './Feed.js'
 import { Predict, type AccountActions } from './Predict.js'
 
 function ThisOver({ match: { score, recent } }: { match: Match }) {
@@ -148,7 +148,8 @@ function LastDelivery({ ball }: { ball: PublicBall }) {
 }
 
 export function Scoreboard(account: AccountActions) {
-  const { match, phase, retry, announcement, board, connection, chat, chatThrough } = useLiveMatch()
+  const { match, phase, retry, announcement, board, connection, chat, chatThrough, commentary } =
+    useLiveMatch()
   const [view, setView] = useState<'Live' | 'Predict' | 'Chat'>('Live')
   const predicting = view === 'Predict'
   const chatting = view === 'Chat'
@@ -252,11 +253,16 @@ export function Scoreboard(account: AccountActions) {
               <p className="font-semibold">
                 Game {previous.gameId} · {previous.result}
               </p>
-              {finalBall && <LastDelivery ball={finalBall} />}
+              {finalBall && (
+                <>
+                  <LastDelivery ball={finalBall} />
+                  <Line ball={finalBall} commentary={commentary} />
+                </>
+              )}
             </section>
           )}
         </div>
-        <Feed match={match} />
+        <Feed match={match} commentary={commentary} />
         {(chatting || seen !== null) && (
           <Chat
             {...account}

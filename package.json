@@ -21,6 +21,8 @@
     "dev:distributed": "npm run build:shared && concurrently -k \"node --env-file-if-exists=.env --import tsx server/src/pair.ts\" \"npm run dev:client\" \"npm run dev:simulator\" \"npm run dev:publisher\"",
     "dev:publisher": "node --env-file-if-exists=.env --import tsx server/src/publish.ts",
     "publisher": "npm run build:shared && npm run dev:publisher",
+    "commentary": "npm run build:shared && node --env-file-if-exists=.env --import tsx server/src/commentate.ts",
+    "smoke:commentary": "npm run build:shared && node --env-file-if-exists=.env --import tsx tests/commentary/smoke.ts",
     "dev:simulator": "node --env-file-if-exists=.env --import tsx server/src/simulate.ts",
     "simulator": "npm run build:shared && npm run dev:simulator",
     "simulator:status": "npm run build:shared && npm run dev:simulator -- --status",

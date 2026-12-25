@@ -6,6 +6,9 @@ import type { HubStatus } from '../../server/src/realtime.js'
 import { openPool } from '../../server/src/storage.js'
 import { fixture, testStorage, verifyDatabase } from '../fixture.js'
 import { fixtureModerator } from '../moderation/fixture.js'
+import { meteredModeration } from '../../server/src/groq.js'
+import { moderation } from '../../server/src/moderation.js'
+import { fake } from '../commentary/fake.js'
 import type { Setup } from './cluster.js'
 import { clock, observePool } from './probes.js'
 
@@ -41,7 +44,23 @@ async function launch(options: Setup) {
   let slow: Socket | undefined
   let corked = false
   let fail = options.failRead
-  const moderator = options.chat ? fixtureModerator() : undefined
+  const moderator = options.metered
+    ? moderation(
+        meteredModeration(
+          storage.db,
+          {
+            ...fake(),
+            prepare: () => ({
+              reserved: 1000,
+              send: async () => ({ value: { decision: 'allow' } }),
+            }),
+          },
+          { AI_RPD: '4' },
+        ),
+      )
+    : options.chat
+      ? fixtureModerator()
+      : undefined
   const app = createApp(
     storage,
     false,

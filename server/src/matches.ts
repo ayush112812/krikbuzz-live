@@ -6,6 +6,7 @@ import type { FastifyInstance, FastifyReply } from 'fastify'
 import { requireUser } from './auth.js'
 import { CheckpointError, restoreMatch } from './checkpoint.js'
 import { activeScore } from './public-score.js'
+import { visibleLines } from './enrichment.js'
 import { cursor, readBallBatch, replay } from './replay.js'
 import { games, matches } from './schema.js'
 import { advanceMatch } from './writer.js'
@@ -83,6 +84,19 @@ export function registerMatches(
     routes.get('/api/matches', async (_request, reply) => {
       try {
         return matchesResponse.parse({ matches: await snapshots(db) })
+      } catch (error) {
+        return unavailable(reply, error)
+      }
+    })
+    routes.get<MatchRequest>('/api/matches/:id/commentary', async (request, reply) => {
+      const raw = request.query.seqs
+      if (typeof raw !== 'string' || !/^\d{1,10}(,\d{1,10}){0,24}$/.test(raw))
+        return reply.code(400).send({ error: 'Invalid sequences' })
+      const seqs = raw.split(',').map(Number)
+      if (seqs.some((n) => !n || n > 2147483647))
+        return reply.code(400).send({ error: 'Invalid sequences' })
+      try {
+        return await visibleLines(db, request.params.id, seqs)
       } catch (error) {
         return unavailable(reply, error)
       }

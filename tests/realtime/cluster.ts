@@ -21,6 +21,7 @@ type Options = {
   drop?: number[]
   failRead?: boolean
   chat?: boolean
+  metered?: boolean
   dropChat?: boolean
   failChatPublish?: boolean
   slow?: boolean
