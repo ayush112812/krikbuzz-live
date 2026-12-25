@@ -31,7 +31,7 @@ export async function players(db: Cluster['db'], key: string, count: number) {
         .setIssuer('krikbuzz-live')
         .setAudience('krikbuzz-api')
         .setIssuedAt()
-        .setExpirationTime('15m')
+        .setExpirationTime('20m')
         .sign(Buffer.from(key, 'hex')),
     ),
   )

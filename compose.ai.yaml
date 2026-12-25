@@ -1,0 +1,93 @@
+# Opt-in overlay. Use with the production definition and exactly one edge.
+x-enabled: &enabled
+  AI_ENABLED: 'true'
+  AI_PROFILE: continuous
+  AI_SPENDING_APPROVED: ${KB_AI_APPROVAL:?Missing explicit spending approval}
+  AI_GROQ_DAILY_CENTS: ${KB_GROQ_CENTS:?Set Groq rolling daily spend limit}
+  AI_CLOUDFLARE_DAILY_CENTS: ${KB_CF_CENTS:?Set Workers AI rolling daily spend limit}
+
+x-features: &features
+  <<: *enabled
+  CHAT_MODERATION_PROVIDER: ${KB_MODERATION_PROVIDER:-off}
+  CHAT_MODERATION_MODEL: openai/gpt-oss-20b
+  ASK_PROVIDER: ${KB_ASK_PROVIDER:-off}
+  ASK_MODEL: openai/gpt-oss-120b
+
+x-hub: &hub
+  environment: *features
+  env_file: ['${KB_LIMITS_FILE:?Supply reviewed capacity settings}']
+  secrets: [groq_api_key]
+  networks: [ai_transport]
+
+x-generation: &generation
+  image: krikbuzz-server:${KB_RELEASE:?Missing release tag}
+  pull_policy: never
+  env_file: ['${KB_LIMITS_FILE:?Supply reviewed capacity settings}']
+  restart: 'on-failure:5'
+  depends_on:
+    postgres: { condition: service_healthy }
+    redis: { condition: service_healthy }
+  stop_grace_period: 25s
+  security_opt: [no-new-privileges:true]
+  read_only: true
+  cap_drop: [ALL]
+  logging:
+    driver: local
+    options: { max-size: '10m', max-file: '3' }
+  tmpfs: ['/tmp:size=1m,mode=1777']
+  networks: [storage, ai_transport]
+  healthcheck:
+    interval: 15s
+    timeout: 4s
+    retries: 3
+    test:
+      [
+        'CMD',
+        'node',
+        '-e',
+        "process.exit(Date.now()-Number(require('fs').readFileSync('/tmp/progress'))<95000?0:1)",
+      ]
+
+x-storage: &storage
+  <<: *enabled
+  NODE_ENV: production
+  DATABASE_URL: postgresql://krikbuzz@postgres:5432/krikbuzz
+  DB_PASSWORD: ${KB_DB_PASSWORD:?Missing application password}
+  REDIS_URL: redis://redis:6379
+  REDIS_NAMESPACE: ${KB_NAMESPACE:?Missing namespace}
+  CHAT_MODERATION_PROVIDER: 'off'
+
+services:
+  api-a: *hub
+  api-b: *hub
+  commentary:
+    <<: *generation
+    profiles: [commentary]
+    command: [node, server/dist/commentate.js]
+    secrets: [commentary_key]
+    environment:
+      <<: *storage
+      COMMENTARY_OPT_IN: 'yes'
+      COMMENTARY_PROVIDER: ${KB_COMMENTARY_PROVIDER:-off}
+      COMMENTARY_MODEL: ${KB_COMMENTARY_MODEL:-off}
+      CLOUDFLARE_ACCOUNT_ID: ${KB_CF_ACCOUNT:-}
+      COMMENTARY_MAX_TOKENS: ${KB_COMMENTARY_TOKENS:-128}
+      COMMENTARY_COMPACT: 'yes'
+      COMMENTARY_CONCURRENCY: '2'
+  summary:
+    <<: *generation
+    profiles: [summary]
+    command: [node, server/dist/summarize.js]
+    secrets: [groq_api_key]
+    environment:
+      <<: *storage
+      SUMMARY_OPT_IN: 'yes'
+      SUMMARY_PROVIDER: groq
+      SUMMARY_MODEL: openai/gpt-oss-20b
+secrets:
+  groq_api_key:
+    file: ${KB_GROQ_FILE:?Missing runtime secret path}
+  commentary_key:
+    file: ${KB_COMMENTARY_FILE:?Missing commentary secret path}
+networks:
+  ai_transport: {}

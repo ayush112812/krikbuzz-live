@@ -147,7 +147,8 @@ networks:
   backend:
     internal: true
     ipam:
-      config: [{ subnet: 172.30.239.0/28 }]
+      # Keep dynamic API addresses outside Caddy's trusted static address.
+      config: [{ subnet: 172.30.239.0/28, ip_range: 172.30.239.8/29 }]
   storage:
     internal: true
 volumes:

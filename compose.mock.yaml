@@ -1,0 +1,21 @@
+# Rehearsal only. Provider requests cannot route to the Internet.
+x-fixture: &fixture
+  environment:
+    NODE_OPTIONS: --import=/app/mock-fetch.mjs
+  volumes: ['./tests/production/mock-fetch.mjs:/app/mock-fetch.mjs:ro']
+services:
+  api-a: *fixture
+  api-b: *fixture
+  commentary: *fixture
+  summary: *fixture
+  provider:
+    image: krikbuzz-server:${KB_RELEASE:?Missing release tag}
+    pull_policy: never
+    command: [node, mock-provider.mjs]
+    read_only: true
+    cap_drop: [ALL]
+    networks: [ai_transport]
+    volumes: ['./tests/production/mock-provider.mjs:/app/mock-provider.mjs:ro']
+networks:
+  ai_transport:
+    internal: true

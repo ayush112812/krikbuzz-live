@@ -138,6 +138,9 @@ async function fanout() {
   const intervals = ledger
     .slice(1)
     .map((b, i) => Date.parse(b.createdAt) - Date.parse(ledger[i].createdAt))
+  const gaps = intervals.flatMap((ms, i) =>
+    ms > 3000 || ms <= 0 ? [{ seq: ledger[i + 1].seq, ms }] : [],
+  )
   const stable = [],
     recovery = []
   let replay = 0,
@@ -171,6 +174,7 @@ async function fanout() {
       through,
       end,
       receipts: stable.length,
+      gaps,
       liveMs: distribution(stable),
       intervalsMs: distribution(intervals),
       reconnects: returning.length,

@@ -2,7 +2,15 @@ import assert from 'node:assert/strict'
 import { execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { randomUUID } from 'node:crypto'
-import { mkdirSync, mkdtempSync, rmdirSync, unlinkSync } from 'node:fs'
+import {
+  appendFileSync,
+  copyFileSync,
+  writeFileSync,
+  mkdirSync,
+  mkdtempSync,
+  rmdirSync,
+  unlinkSync,
+} from 'node:fs'
 import { join } from 'node:path'
 
 const project = 'kbtest' + randomUUID().replaceAll('-', '')
@@ -29,7 +37,7 @@ function docker(args, options = {}) {
   }
 }
 
-export function rehearsal() {
+export function rehearsal(mock = false) {
   const endpoint = docker(['context', 'inspect', '--format', '{{.Endpoints.docker.Host}}'])
     .toString()
     .trim()
@@ -38,6 +46,30 @@ export function rehearsal() {
   const dir = mkdtempSync('.tmp/stack-')
   const file = join(dir, '.env.test')
   execFileSync(process.execPath, ['ops/configure.mjs', file, 'localhost', project], { env })
+  const limits = join(dir, 'limits')
+  const dummy = join(dir, 'placeholder')
+  if (mock) {
+    copyFileSync('ops/ai-limits.example', limits)
+    writeFileSync(dummy, 'test-only-' + randomUUID(), { flag: 'wx' })
+    appendFileSync(
+      file,
+      [
+        'KB_AI_APPROVAL=yes',
+        'KB_GROQ_CENTS=40',
+        'KB_CF_CENTS=30',
+        'KB_COMMENTARY_PROVIDER=cloudflare',
+        'KB_COMMENTARY_MODEL=@cf/ibm-granite/granite-4.0-h-micro',
+        'KB_CF_ACCOUNT=' + 'a'.repeat(32),
+        'KB_ASK_PROVIDER=groq',
+        'KB_MODERATION_PROVIDER=groq',
+        'KB_GROQ_FILE=' + dummy.replaceAll('\\', '/'),
+        'KB_COMMENTARY_FILE=' + dummy.replaceAll('\\', '/'),
+        'KB_LIMITS_FILE=' + limits.replaceAll('\\', '/'),
+        'KB_COMMENTARY_TOKENS=16',
+        '',
+      ].join('\n'),
+    )
+  }
   const projects = new Set()
   function stack(name) {
     assert(!docker(['volume', 'ls', '-q', '--filter', 'name=' + name + '_']).length)
@@ -52,24 +84,63 @@ export function rehearsal() {
       'compose.production.yaml',
       '-f',
       'compose.rehearsal.yaml',
+      ...(mock
+        ? [
+            '-f',
+            'compose.ai.yaml',
+            '-f',
+            'compose.mock.yaml',
+            '--profile',
+            'commentary',
+            '--profile',
+            'summary',
+          ]
+        : []),
     ]
     const run = (command, options) => {
       try {
         return docker([...args, ...command], options)
-      } catch {
-        throw new Error(
-          'Compose failed during ' + command[0] + ' (' + command.at(-1) + ') for ' + name,
-        )
+      } catch (cause) {
+        if (command[0] === 'up') {
+          // Keep the failed service and health evidence before releasing the test stack.
+          // Arguments, logs and inspection of container environments can reveal credentials.
+          const status = docker([
+            'ps',
+            '-a',
+            '--filter',
+            'label=com.docker.compose.project=' + name,
+            '--format',
+            '{{.Names}} {{.Status}}',
+          ])
+          console.error(status.toString())
+        }
+        throw new Error('Compose failed during ' + command[0] + ' for ' + name, { cause })
       }
     }
     // Check the effective ports privately. No public services or certificates.
     const config = JSON.parse(run(['config', '--format', 'json']))
+    assert.equal(config.networks.backend.ipam.config[0].ip_range, '172.30.239.8/29')
+    assert.equal(config.services.caddy.networks.backend.ipv4_address, '172.30.239.2')
     for (const [service, entry] of Object.entries(config.services)) {
       if (service === 'caddy') {
         assert.equal(entry.environment.SITE_HOST, 'localhost')
         assert.equal(entry.ports.length, 2)
         assert(entry.ports.every((p) => p.host_ip === '127.0.0.1'))
       } else assert(!entry.ports)
+    }
+    if (mock) {
+      for (const net of ['ai_transport', 'storage', 'backend'])
+        assert(config.networks[net].internal)
+      for (const name of ['api-a', 'api-b', 'commentary', 'summary']) {
+        const service = config.services[name]
+        assert('ai_transport' in service.networks && !('edge' in service.networks))
+        assert.equal(service.secrets.length, 1)
+        assert(!service.environment.GROQ_API_KEY && !service.environment.CLOUDFLARE_API_TOKEN)
+      }
+      for (const name of ['postgres', 'redis', 'simulator', 'simulator-standby', 'publisher']) {
+        assert.deepEqual(Object.keys(config.services[name].networks), ['storage'])
+        assert(!config.services[name].secrets)
+      }
     }
     projects.add(run)
     return {
@@ -137,7 +208,6 @@ export function rehearsal() {
                 assert.equal(status.instance, hub)
                 return status.active
               })
-              this.stats()
               split = counts
               console.log('Active WSS clients on api-a and api-b', split)
             } catch {
@@ -146,6 +216,25 @@ export function rehearsal() {
           }, 60000)
         try {
           const [code] = await once(child, 'close')
+          if (sample) {
+            // Keep the Docker-wide resource probe out of the timed delivery window.
+            this.stats()
+            const logs = this.compose('logs', '--no-log-prefix', 'simulator', 'simulator-standby')
+            for (const line of logs.split('\n')) {
+              if (!line.startsWith('{"simulator":"delayed"')) continue
+              const row = JSON.parse(line)
+              console.log('Delayed simulator sample', {
+                seq: row.latestSeq,
+                late: row.delayMs,
+                loop: row.loopMaxMs,
+                timer: row.timerLateMs,
+                checkout: row.acquireMs,
+                lockRead: row.lockMs,
+                transaction: row.transactionMs,
+                commit: row.commitMs,
+              })
+            }
+          }
           assert.equal(code, 0, 'Proxy probe failed')
           if (sample) assert(split && split.every((n) => n > 0) && split[0] + split[1] === 50)
         } finally {
@@ -160,6 +249,10 @@ export function rehearsal() {
     close() {
       // Only fresh UUID projects checked above can enter this set.
       for (const run of projects) run(['down', '--volumes', '--timeout', '20'])
+      if (mock) {
+        unlinkSync(dummy)
+        unlinkSync(limits)
+      }
       unlinkSync(file)
       rmdirSync(dir)
     },

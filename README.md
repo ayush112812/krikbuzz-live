@@ -38,9 +38,9 @@ By default, restarting the local API invalidates tokens. To keep sessions valid 
 
 ## Production stack and local TLS
 
-See [operations](OPERATIONS.md) for the isolated rehearsal, safe release preparation, host setup, backups and recovery. With Docker running and the browser installed, use `npm.cmd run test:production` for the loopback HTTPS and WSS check. It builds the locked workspaces and runs compiled code behind Caddy with two API processes, one simulator, one publisher, PostgreSQL and Redis. The separate local and public overlays keep public ports and public certificates out of rehearsal.
+See [operations](OPERATIONS.md) for the isolated rehearsal, safe release preparation, host setup, backups and recovery. With Docker running and the browser installed, use `npm.cmd run test:production` for the loopback HTTPS and WSS check. It builds the locked workspaces and runs compiled code behind Caddy with two API processes, a simulator with a warm standby, one publisher, PostgreSQL and Redis. The separate local and public overlays keep public ports and public certificates out of rehearsal.
 
-Guest access needs no account. The production definition explicitly disables inference and chat moderation. Chat shows previous messages in read-only mode. The owner verified individual Groq requests locally. No public URL or production inference has been verified.
+Guest access needs no account. The base production definition disables inference and chat moderation. A separate [AI overlay](OPERATIONS.md#production-ai-activation) requires spending approval and private runtime files. Run `npm.cmd run test:production-ai` for the isolated mock rehearsal. Chat shows previous messages in read-only mode. The owner verified individual Groq requests locally. No public URL or production inference has been verified.
 
 ## Follow the demo
 
@@ -84,11 +84,11 @@ Chat starts read-only. To enable paid moderation when authorized, set `CHAT_MODE
 
 Open **Ask**, choose an example or type a question, then press Enter. The live score continues while you wait. The answer stays labelled with the original game, innings, overs and sequence. Expand **See evidence** for the source and delivery references. A new submission supersedes a pending one. Switching views preserves the question on this page. No question is automatically resent.
 
-Guests can send `{"question":"Who is the top scorer?"}` to `POST /api/matches/demo/ask`. Use one line of up to 200 characters and a JSON body of at most 2,048 bytes. A 200 response includes `answer`, `status`, `matchId`, `gameId`, `innings`, `overs`, `asOfSeq` and compact `evidence`. Status distinguishes an answer, no matching event, missing data, clarification and refusal. Invalid input returns 400, an invalid supplied Bearer credential 401, an unknown match 404 and a sixth attempt per IP in a rolling minute 429 with `Retry-After`. Both APIs share the limit. Disabled planning, unavailable dependencies, failed model validation or insufficient capacity return 503.
+Guests can send `{"question":"Who is the top scorer?"}` to `POST /api/matches/demo/ask`. Use one line of up to 200 characters and a JSON body of at most 2,048 bytes. A 200 response includes `answer`, `status`, `matchId`, `gameId`, `innings`, `overs`, `asOfSeq` and compact `evidence`. Status distinguishes an answer, no matching event, missing data, clarification and refusal. Invalid input returns 400, an invalid supplied Bearer credential 401, an unknown match 404 and a sixth attempt per IP in a rolling minute 429 with `Retry-After`. In the continuous profile, signed-in fans instead have a five-attempt window per user and share a 30-attempt ceiling per IP each minute. Both APIs share the limits. Disabled planning, unavailable dependencies, failed model validation or insufficient capacity return 503.
 
 Try the current score, a batter's strike rate, the last three completed overs, a powerplay comparison or the last six. Use a roster name and specify the innings when needed. Only this game's recorded facts are available. Predictions, outside records, invented premises and unrecorded details are out of scope. Some English and Romanized Hindi phrasing can require rewording. See the [query rules](ARCHITECTURE.md#ask-the-match).
 
-Local inference is optional. With separate authorization, set `ASK_PROVIDER=groq` and supply `GROQ_API_KEY` privately to the API processes. The default `ASK_MODEL` is `openai/gpt-oss-120b`. The 20B alternative is configurable. Only the question, team names and matching player names accompany the planning instructions. Leave personal details out of questions. Production inference stays disabled. Use [the isolated tests](TESTING.md#ask-the-match) without a key.
+Local inference is optional. With separate authorization, set `ASK_PROVIDER=groq` and supply `GROQ_API_KEY` privately to the API processes. The default `ASK_MODEL` is `openai/gpt-oss-120b`. The 20B alternative is configurable. Only the question, team names and matching player names accompany the planning instructions. Leave personal details out of questions. Production inference stays disabled by default. Use [the isolated tests](TESTING.md#ask-the-match) without a key.
 
 ## Reconnect check
 
@@ -114,13 +114,17 @@ Open **Scorecard** to read **Innings recaps**, or expand the same section on **L
 
 `GET /api/matches/demo/summaries` returns up to eight innings, newest first. Pass `?before=<finalSeq>` for the previous page. A distinct `innings_summary` WebSocket event carries a completed or failed job. Refresh the page of recaps on reconnect. No read triggers inference.
 
-Apply migrations through 0006. Generation stays off by default. See [worker controls](OPERATIONS.md#innings-recap-worker) and [controlled evaluations](TESTING.md#ai-evaluation).
+Apply migrations through 0007. Generation stays off by default. See [worker controls](OPERATIONS.md#innings-recap-worker) and [controlled evaluations](TESTING.md#ai-evaluation).
 
 ## Shared inference limits
 
 Run `npm run db:migrate` before using the APIs or the opt-in provider checks. Both API instances use the same PostgreSQL reservations as background inference. Use identical limits in each process. The strict Groq adapter accepts `openai/gpt-oss-20b` and `openai/gpt-oss-120b`. Check access, usage outside this application and current quotas before enabling either model. A denied reservation leaves chat read-only for that request.
 
+The development profile stays restrictive. The continuous profile uses provider, model and feature ceilings plus a smaller recovery allowance. Commentary can use Workers AI Granite to select grounded wording for each ball. `npm.cmd run ai:status` reports both queues, unknown token usage and cooldowns without calling a provider. See [cost assumptions and paired evaluation](TESTING.md#paired-commentary-evaluation).
+
 ## AI usage
+
+Codex implemented the warm simulator standby, PostgreSQL accounting and queue recovery, the compact commentary selection, the opt-in runtime configuration and local verification. Comparing post-prefill startup with steady play showed that worker startup time was consuming the first deadline. Synthetic selection tests check the grounding rules. Real Granite quality and sustained provider capacity remain open.
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 

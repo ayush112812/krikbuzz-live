@@ -194,6 +194,9 @@ async function restart(web, token) {
   compose('down')
   stack.init()
   assert.match(stack.prepare(), /Existing demo preserved/)
+  // Exercise the startup order where both dynamic addresses are allocated
+  // before Caddy can claim the only address trusted for forwarding.
+  compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '90', 'redis', 'api-a', 'api-b')
   compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '90')
   await until(async () => (await web.snapshot()).latestSeq > previous.length)
   const all = await web.history(0)

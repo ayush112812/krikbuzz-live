@@ -35,6 +35,175 @@ Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. T
 (Invoke-WebRequest http://127.0.0.1:5173/api/ready).Content
 ```
 
+## Delivery and capacity checks on 26 December 2026
+
+Local Windows, Node 24.24.0, npm 11.21.3, Docker Desktop engine 28.5.1 and Compose 2.40.3, isolated PostgreSQL 17 and Redis 7. This evidence uses local clocks, synthetic providers and a private TLS authority. Run these individually after starting the test services above. Do not overlap with builds or other benchmarks.
+
+```powershell
+npm.cmd run test:startup -- --late-hubs
+npm.cmd run test:startup
+npm.cmd run test:contention
+npm.cmd run test:ledger
+npm.cmd run test:endurance
+npm.cmd run test:distributed -- --summary=normal
+npm.cmd run test:combined -- --ask=slow --summary=slow
+npm.cmd run test:production-ai -- --config
+npm.cmd run test:production-ai
+npm.cmd run test:production
+```
+
+### Scheduling and recovery
+
+The earlier 3,323.18 ms interval occurred under overlapping work. Delayed entry into the writer dominated that sample. The recorded attempt was 31.59 ms including 2.68 ms for lock and read. Those numbers do not isolate OS scheduling, CPU, GC or the precise event-loop stall. The 4,265 ms outage deliberately left no simulator running. Neither result is discarded. The 4,342 and 1,963 ms first-delivery lateness followed fixture setup after the last prefilled delivery had already established the live deadline.
+
+With the same 217-ball prefill, importing the two hubs and publisher afterwards took the post-prefill stage to 5,180.85 ms, making the next ball 2,699 ms late (5,199 ms persisted gap). Loading processes before prefill, parking the publisher until cutover and then connecting 50 fans took 159.26 ms after prefill. Delivery 218 was 15 ms late (2,515 ms gap), followed by 2,494 and 2,510 ms. The cold fixture gaps were 2,478/2,484 before and 2,484/2,504 ms after. This isolates the harness startup problem. An already overdue production database still needs a real first commit and cannot regain missed time.
+
+A 2.7 s hold of the single test connection gave 2,738/2,238 ms gaps before and 2,725/2,273 ms after. In the second run pool acquisition timed out at 2,006.80 ms and retried after 40 ms. The general test pool retains its two-second timeout. The dedicated production simulator uses 250 ms. Deliberately suspending the only running loop for 4.2 seconds gave 4,226/2,506 before and 4,231/2,512 ms after. A complete outage still breaks cadence. The nominal interval remains 2,500 ms and the daily inference count is unchanged.
+
+The original 30 isolated intervals peaked at 2,514.60 ms (median 2,500.43, p95 2,514.08). An initial launch of the new startup fixture failed after its cold case, and the timing fixture failed setup due to a quoting mistake in the fixture SQL. Both were corrected and run again. The historical measurements below remain independent.
+
+In the separate contention fixture, the test held the match row across the last over of game 1. The largest directly sampled wait from `pg_locks.waitstart` was 166.51 ms. One attempt timed out after 194.78 ms and scheduled a retry after 40 ms. Both processes continued to use the one locked writer. Only 250 and 251 committed, with gaps of 2,733 and 2,274 ms. Sequence 250 closed innings 2, settling the existing eight-run prediction for ten points once. A late submission was closed. Sequence 251 belonged to innings 1 of game 2.
+
+After the scheduler change, 31 consecutive deliveries gave 30 acknowledgement intervals with median 2,499.07 ms, p95 2,515.05 and maximum 2,518.87. None exceeded 3,000 ms. There was no measurable improvement in the isolated maximum. The evidence supports reducing startup work and providing a warm peer while retaining full checkpoint validation.
+
+### Sustained two-hub run
+
+The 50 live clients were split evenly across independent API processes. One publisher delivered sequences 11–372. First to last commit acknowledgement took 902.490 s for 362/362 deliveries (361 gaps). Innings ended at 126 and 250. The next game began at 251. The fans received 18,100/18,100 live frames, with zero missing, duplicate, out-of-order, invalid or one-second receipts. No writer failure or reconnect occurred. This steady run made no claim about outage recovery.
+
+The harness starts each synthetic commentary request one second after commit to compare the original pending ball projection. All 362 commentary calls, 31 moderation calls, 15 Ask requests and two summaries succeeded. Eight fans submitted 464 predictions across 58 windows. At shutdown 456 were scored and eight were open. The fixture simulates the observed 565 ms commentary, 435 ms moderation and 752 ms recap latencies. Its normal Ask stub takes 125 ms. The separate slow suite exercises delayed requests. These synthetic token counts and rates do not represent actual provider billing.
+
+| Local timing in ms                    |      p50 |      p95 |      p99 |      Max |
+| ------------------------------------- | -------: | -------: | -------: | -------: |
+| Timer lateness at wake                |     7.24 |    13.85 |    15.11 |    15.71 |
+| Event-loop maximum per delivery       |    23.33 |    25.38 |    25.87 |    45.88 |
+| Pool checkout                         |    0.082 |    0.127 |    0.173 |    0.195 |
+| Locked row read                       |     2.31 |     3.06 |     3.23 |     3.58 |
+| Checkpoint restoration                |    0.187 |    0.350 |    0.513 |    0.640 |
+| Cricket calculation                   |    0.042 |    0.113 |    0.282 |    0.582 |
+| Transaction including commit          |    20.89 |    28.96 |    33.29 |    40.11 |
+| Commit round trip                     |     2.89 |     9.04 |     9.55 |    21.53 |
+| Persisted timestamp past SQL deadline |       13 |       21 |       22 |       23 |
+| Persisted inter-ball interval         |    2,500 |    2,511 |    2,514 |    2,517 |
+| Commit acknowledgement interval       | 2,500.00 | 2,511.86 | 2,516.96 | 2,525.88 |
+| Pre-commit to hub A dispatch          |     8.94 |    15.32 |    16.90 |    45.75 |
+| Pre-commit to hub B dispatch          |     8.78 |    15.30 |    16.59 |    44.20 |
+| Pre-commit to client                  |    10.21 |    17.12 |    19.89 |    57.18 |
+| Acknowledgement to client             |     6.73 |    10.67 |    14.88 |    35.54 |
+
+First delivery lateness was 9 ms. Each trace records the SQL deadline and persisted time, host wake and acknowledgement, and monotonic durations. Compare differences within one clock domain. Persisted time is the database clock read under lock before the writes. The client upper bound starts just before COMMIT, the lower bound starts at its acknowledgement. Dispatch is the hub's live publication stage. The row read includes the round trip and any lock wait. The loop probe samples at 10 ms resolution and resets after each delivery. A separate whole-harness probe including final ledger processing saw 215.09 ms maximum. Writer peak occupancy was one, with no queue.
+
+### Distributed and combined workload
+
+Both runs delivered sequences 218–267 to all 50 clients split 25/25. Each produced 2,500/2,500 valid live receipts and 100/100 recap receipts. Neither run had missing, duplicate, out-of-order or one-second receipts, unexpected closes, timeouts in PostgreSQL, writer errors or a remaining publisher backlog. Both first commits were 10 ms late.
+
+| Run      | Receipt p50 / p95 / p99 / max (ms) | Persisted interval p50 / p95 / p99 / max (ms) | Max acknowledgement interval (ms) |
+| -------- | ---------------------------------- | --------------------------------------------- | --------------------------------: |
+| Normal   | 13.03 / 18.48 / 27.38 / 29.73      | 2,500 / 2,510 / 2,511 / 2,511                 |                          2,514.70 |
+| Combined | 12.92 / 25.00 / 36.26 / 38.00      | 2,500 / 2,510 / 2,521 / 2,521                 |                          2,522.59 |
+
+The normal recovery phase saw 2,164/2,164 receipts including all 135 expected replays. Maximum catch-up took 39.85 ms. The separate Redis outage phase delivered 30/30, queued three publications and cleared the backlog 1,297.05 ms after restart. The combined run included 450 predictions, browsing, 294 chat attempts (281 accepted, nine blocked and four simulated timeouts), 14,050 chat receipts, nine successful slow Ask calls and two slow recaps. Both hubs reached five busy sessions and 22 waiters. Maximum acquisition took 122.02 and 128.17 ms. The earlier five-busy, 23-waiter, 218.60 ms peak remains relevant. These samples do not justify increasing pool sizes.
+
+### Rolling ledger
+
+Eight serial reservations and six bursts of ten on four PostgreSQL pools (3+3 hub connections and 1+1 worker connections). Synthetic inserts use the four observed token pairs in their daily proportions. Limits are high in this benchmark to measure admission, with enforcement checked separately. Latency covers pool acquisition through commit. Lock time includes the advisory lock statement round trip. Values are milliseconds.
+
+| Ledger  | Path   | Serial p50 |    Burst p50 / p95 / max | Lock p95 | Acquire max | Plan execution |
+| ------- | ------ | ---------: | -----------------------: | -------: | ----------: | -------------: |
+| 35,245  | Raw    |      54.97 | 161.52 / 294.96 / 385.80 |   222.11 |      203.74 |         18.349 |
+| 35,245  | Binned |      16.99 |  68.84 / 155.96 / 200.02 |   108.53 |      114.95 |          2.593 |
+| 246,715 | Raw    |      32.84 | 154.77 / 283.51 / 331.09 |   203.19 |      181.92 |         21.957 |
+| 246,715 | Binned |      12.57 |  64.13 / 140.32 / 182.23 |    97.99 |      111.22 |          1.936 |
+
+All four runs reached eight busy connections and two waiters. The initial one-day plan scanned 35,312 rows sequentially. At seven days the bitmap plan still visited about 35,310 recent records through `ai_window`. The new plans use `ai_totals` for complete bins and two `ai_window` bitmap scans for the partial edges (321+115 and 313+116 entries here). The raw edge size varies with wall time. The original requests are retained. The trigger adds write cost. This does not establish maximum sustained throughput, remove queuing, or change the previously measured five-busy, 23-waiter hub workload.
+
+Exploratory runs during a concurrent integration suite were noisy. One-day p95 was 336.84 ms and a single seven-day fixture insert hit the 3 s read timeout. Loading in 5,000-row chunks completed with burst p95 of 509.92/399.27 ms and lock p95 of 429/278.45 ms. The table uses subsequent isolated trials with identical chunking on both paths. Use the raw reservation implementation from the previous revision for a baseline with the same harness.
+
+### Synthetic inference and recovery
+
+A four-hour fixture left 32 eligible rows outside both live cutoffs. The worker refused recovery until the live delivery at 36 completed. Sequence 4 received a synthetic 429. The next claim was denied by shared cooldown. After advancing only fixture retry clocks and raising the test recovery ceilings, all 32 older rows succeeded in order, yielding 33 distinct terminal sequences. Three pre-activation rows stayed pending. This measures eligibility and ordering, not four hours of elapsed time. At the example limit of four historical requests per minute, 32 successful requests need at least eight minutes of capacity, subject to the daily cap, retries and live load.
+
+The worker tests cover crashed and expired owners, late completions, a terminal failure followed by one approved fourth attempt, immutable failure and success positions, budget denial, and a five-hour recap fixture. The rolling tests include two pools or API processes, model and provider independence, unknown usage and entries just inside and outside 24 hours. Five simultaneous messages from one user across the hubs were accepted. The sixth was rate limited. Label-driven English, Hindi and Hinglish cases check 201/422 behavior and legitimate cricket banter. These tests cannot assess real classifier accuracy.
+
+Both in-memory commentary adapters returned 23/23 allowed lines, 23 distinct and zero adjacent repeats with a scripted first-choice response. Every candidate also passed the original factual validator. Invalid selections were rejected. Combined system and user content for the 23 cases shrank from 9,790 to 5,670 UTF-8 bytes. This excludes transport and schema overhead. Byte counts cannot establish billed tokens, naturalness or quality on unseen games.
+
+### Rehearsal trials and regression evidence
+
+The prior checkpoint passed 311 unit and contract tests, 140 integrations and 51 browser tests (502 total). The first browser launch lacked bundled Chromium. The complete rerun used installed Edge. The new local build passed type checking, lint, formatting, 314 unit and contract tests, and 51 Edge tests. The cricket verifier again completed 1,000 games and 240,136 deliveries. The persistence verifier replayed 1,218/1,218 deliveries across five games. These checks use local test storage only.
+
+Both first Compose runs stopped at stack startup. The original harness captured no per-service status at failure, so the cause is unknown. The harness now reports container status on startup failure without dumping logs or environment variables. On retry, the AI stack passed the four-feature response checks, then the test lost the receiver of the statistics method. Calling it through the owning stack fixed the test. The initial integration run had 130 passes, two failures and 13 skipped tests. Cache fixture publication timed out, a distributed test timed out in teardown and the storage assertion still expected seven migrations. The updated assertion checks exactly eight records with eight distinct hashes after two migrations. Timing limits were unchanged.
+
+In the base rehearsal, stopping API A made the mobile client rejoin over WSS from cursor 20 to 21. Redis interruption queued two publications. Service readiness and the drained backlog returned in 3,825 ms after initiating restart. A SIGKILL of the primary simulator with a warm peer yielded 2,609/2,519/2,496 ms persisted intervals. Stopping **both** simulators, waiting four seconds, running the separate stalled-status check and starting one again caused a 19,341 ms persisted gap including container operations. The next sequence was contiguous. A common host or database outage can also stop all scoring.
+
+The next AI rehearsal passed. With the private mock provider, the recap worker processed a completed innings and the commentary worker left all 127 earlier deliveries pending. The two hubs returned five 201s, a 429 and a 422 for abuse. Ask returned two grounded answers. All four features recorded usage. With the mock stopped, chat returned 503, no sixth message was stored and a network failure retained unknown usage. The measured gaps were 2,496/2,497/2,514/2,483 ms. The first affected delivery became ready after restart. Stopping the two generation workers left scoring active.
+
+One Docker stats sample in that rehearsal showed 104.30/92.65 MiB for the hubs, 44.36/42.70 MiB for the simulators, 36.44 MiB for publication, 63.79/43.58 MiB for commentary and summaries, 54.70 MiB for PostgreSQL, 3.76 MiB for Redis and 14.57 MiB for Caddy. Together these were about 501 MiB, plus 17.07 MiB for the mock. The runtime budget is 18 PostgreSQL sessions and seven Redis connections. The local engine had 12 logical CPUs and 7.42 GiB available. A short container sample excludes the host, build, swaps, a large history and backups. Remeasure peak use, disk growth and cadence on the two-vCPU host before release.
+
+That base run then failed on full-stack restart with Caddy still in the created state. A disposable API launched first on the old network was assigned 172.30.239.2, the same static address required by Caddy. The original first two startup failures did not record the winning address. The corrected configuration restricts dynamic allocation to 172.30.239.8/29 inside the existing /28. The identical probe no longer took the proxy address. The restart check now deliberately starts both APIs before Caddy.
+
+All 145 integration tests passed in the subsequent full run, including 13 cache, eight distributed and two storage cases. There were no skips. Combined with the unit, contract and browser runs, the new main regression count is 510. The timeout failures did not recur. Their original cause is unconfirmed. The 18 focused simulator, writer and transaction checks also passed, including a lost commit response and a blocked game read.
+
+With the restricted address range the full restart preserved the session, history, prediction and all 40 deliveries. The warm-peer interruption yielded intervals of 2,610/2,512/2,503 ms. Stopping both processes for the status test produced an 18,908 ms gap. Redis recovery took 3,230 ms. The WSS trial **failed cadence**. It delivered 2,500/2,500 stable frames, plus 340 live and 60 replay frames after the reconnects, with no loss, duplication, mismatch, inversion or one-second receipt. Stable latency p50/p95/p99/max was 35/118/731/754 ms. Persisted intervals were 2,500/2,522/3,191/3,191 ms. The 25/25 split was observed. That trial did not retain the slow interval's sequence or writer-stage timings. No specific cause can be assigned from those aggregates.
+
+The next probe records each violating sequence and reports delayed simulator timings. The Docker resource snapshot moved outside the delivery window to limit measurement interference. Socket counts are still checked under load. The three-second interval and one-second latency assertions are unchanged. The AI overlay also passed again with the restricted IP range. Its three outage intervals were 2,479/2,502/2,503 ms and the affected commentary recovered. The focused configuration, accounting, adapter and storage rerun passed 34 tests.
+
+The final base rehearsal passed. A SIGKILL produced gaps of 2,491/2,619/2,513 ms with the warm peer. The deliberate both-process stop gave a 17,039 ms gap. After taking the **whole stack** down for a separate restart, the first resumed delivery (35) was 37,587 ms past its old deadline, including planned downtime. Its pool checkout took 43.81 ms, locked read 18.28 ms, transaction 86.65 ms and commit 3.47 ms. The restart preserved all 34 earlier deliveries and the fan's session, history and pick. Redis recovered in 3,105 ms with two pending publications.
+
+Behind local TLS the 25/25 hub split yielded 2,500/2,500 live receipts for sequences 38–87. The database and probe shared the Docker kernel clock. From stored time to receipt, p50/p95/p99/max was 31/48/59/67 ms. Persisted intervals through 95 were 2,500/2,505/2,506/2,506 ms. Ten clients went offline for 15 seconds and replayed 60 frames. Maximum catch-up was 147.99 ms. Another 340 live frames peaked at 57 ms. No missing, duplicate, inverted, mismatched or over-budget receipts, unexpected closes or socket errors occurred. Restoring a 53,846-byte dump at sequence 97 into a separate volume resumed through 99 with a contiguous history. This passing rerun cannot explain the earlier 3,191 ms gap or establish performance on the deployment host.
+
+## Paired commentary evaluation
+
+The owner ran four individual Groq calls with synthetic data. See [recorded observations](#owner-run-groq-checks). No sustained provider evidence follows from those samples. The new comparison needs **separate approval for up to 20 real calls** and a migrated, isolated local development ledger. Do not run against production. Use a fresh PowerShell 7 session with no saved provider variables, a Workers AI token restricted to the test account and a scoped Groq key. Use normal local storage defaults or supply the development database password privately.
+
+```powershell
+npm.cmd run build:shared
+if ($LASTEXITCODE) { throw 'Build failed' }
+npm.cmd run db:migrate
+if ($LASTEXITCODE) { throw 'Migration failed' }
+$cf = Read-Host 'Workers AI token' -AsSecureString
+$groq = Read-Host 'Groq key' -AsSecureString
+try {
+  $env:CLOUDFLARE_ACCOUNT_ID = Read-Host 'Workers AI account ID'
+  $env:CLOUDFLARE_API_TOKEN = [Net.NetworkCredential]::new('', $cf).Password
+  $env:GROQ_API_KEY = [Net.NetworkCredential]::new('', $groq).Password
+  $env:AI_COMPARE = '10-pairs'
+  node --import tsx tests/ai/compare.ts
+  if ($LASTEXITCODE) { throw 'Evaluation stopped. Inspect usage before retrying.' }
+} finally {
+  Remove-Item Env:CLOUDFLARE_ACCOUNT_ID, Env:CLOUDFLARE_API_TOKEN, Env:GROQ_API_KEY, Env:AI_COMPARE -ErrorAction SilentlyContinue
+  $cf.Dispose()
+  $groq.Dispose()
+}
+```
+
+The runner calls Granite first and then Groq 20B. It uses the same ten deliveries covering dots, strike rotation, boundaries, a wide, a no-ball, a free hit, a run-out and both innings finishes. Each call has a 1,200-unit reservation ceiling, with at most 24,000 total, no retries and a ten-second deadline. It stops on denied capacity, invalid output, missing usage, a cooldown or transport failure. It uses the development ledger with its conservative default limits. Sixteen-second spacing measures the paced test rate only. Compare input, output, known cost, latency, validity and adjacent repeats. Review each printed line for clarity, cricket idiom and relevance on a 1–5 scale and independently check the fixture. Record missing ratings as unreviewed. Reconcile the provider dashboards before any sustained test.
+
+## Continuous AI cost scenarios
+
+Estimate for **26 December 2026 through 31 January 2027**, inclusive. This models 37 full days at 2.5 seconds per delivery, 35,245 calls/day, 1,304,065 calls in total. Use ₹90/USD as an exchange-rate assumption, excluding taxes, FX fees, hosting, storage and DNS. The main estimate uses the owner-observed Groq tokens on all routes as a sensitivity case. Other tokenizers, reasoning tokens, invalid generations, traffic spikes and outages can change the bill.
+
+| Feature    | Calls/day | 37-day calls | Input / output per call | Groq input USD | Groq output USD |
+| ---------- | --------: | -----------: | ----------------------: | -------------: | --------------: |
+| Commentary |    34,560 |    1,278,720 |                216 / 62 |         46.955 |          28.541 |
+| Summary    |       290 |       10,730 |               363 / 258 |          0.662 |           0.997 |
+| Ask        |       132 |        4,884 |                696 / 87 |          1.122 |           0.302 |
+| Moderation |       263 |        9,731 |                243 / 32 |          0.402 |           0.112 |
+
+[Groq 20B](https://console.groq.com/docs/model/openai/gpt-oss-20b) lists $0.17/$0.36 per million input/output tokens and [120B](https://console.groq.com/docs/model/openai/gpt-oss-120b) $0.33/$0.71. Only Ask uses 120B here. Both support [strict structured output](https://console.groq.com/docs/structured-outputs). The [published limits](https://console.groq.com/docs/rate-limits) show 10 requests/minute, 100/day, 8K tokens/minute and 200K/day for each on the free tier. Even the supporting workload needs more. Assume [Developer pay-as-you-go](https://console.groq.com/docs/billing-faqs) with no free offset. India billing triggers at $1, $10 and recurring $100 in addition to the monthly cycle. These are collection thresholds. No subscription minimum is assumed.
+
+| Commentary route, other features on Groq        | Base USD | With 10% extra attempts | Approx. INR with retries |
+| ----------------------------------------------- | -------: | ----------------------: | -----------------------: |
+| Groq 20B, observed tokens                       |    79.09 |                   87.00 |                    7,830 |
+| Workers AI Granite, same token counts           |    23.07 |                   24.78 |                    2,231 |
+| OpenRouter lowest listed 20B route, same counts |    15.83 |                   17.33 |                    1,560 |
+| Granite, hypothetical 100 input and 6 output    |     3.60 |                    3.96 |                      356 |
+| Granite, hypothetical 120 input and 8 output    |     3.60 |                   14.01 |                    1,261 |
+
+[Granite 4.0 H Micro](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/) lists $0.017/$0.112 per million tokens. [Metering](https://developers.cloudflare.com/workers-ai/platform/pricing/) uses 1,542/10,158 neurons per million tokens, 10,000 free daily across the account and $0.011 per additional thousand. Calculate the free allocation daily after retries. Above it assume two [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) subscription charges of $5 during the window, even for a small overage. At 216/62 with retries, 36,604 neurons/day cost about $10.83 in overage across 37 days. At 100/6, 8,179 neurons/day could fit the free allowance. At 120/8, 10,124 would exceed it. There is no automatic paid upgrade in the application. The free plan can stop returning results on exhaustion. Confirm actual debits, other account use and headroom.
+
+Try Granite first. Its [OpenAI-compatible chat endpoint](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/) supports the fixed model path. The model page exposes `response_format`, although the separate [JSON mode list](https://developers.cloudflare.com/workers-ai/features/json-mode/) does not explicitly name Granite. Confirm that JSON mode works on this route and that usage is returned in the bounded trial. The adapter requires a valid completion and the generated key must select a permitted line. The [default text generation limit](https://developers.cloudflare.com/workers-ai/platform/limits/) is 300 RPM, with lower limits for paid-only models. Confirm Granite eligibility and available throughput in the account. The ₹300–₹500 scenario depends on compact outputs, sufficient free neurons and supporting-provider capacity. The ₹1,500–₹2,500 scenarios are estimates only.
+
+[OpenRouter 20B](https://openrouter.ai/openai/gpt-oss-20b) lists Darkbloom at $0.017/$0.085 per million with other routes at different rates. The scenario includes a single [Standard card purchase fee](https://openrouter.ai/docs/faq) of 5.5% with an $0.80 floor, assumes exactly the necessary credits, and excludes unused top-up balances. A $5 credit purchase costs $5.80 before taxes. [Free routes](https://openrouter.ai/pricing) allow 20 RPM and 50/day, rising to 1,000/day after $10 of purchases. Paid routes inherit upstream limits and can encounter [balance and in-flight caps](https://openrouter.ai/docs/api_reference/limits). No OpenRouter integration was added. Before any use, require explicit approval of the endpoint and model, confirmation of structured output support, [routing controls](https://openrouter.ai/docs/guides/routing/provider-selection) with `only`, `allow_fallbacks=false`, `require_parameters=true` and per-token-class `max_price` ceilings. Confirm [usage and cost fields](https://openrouter.ai/docs/guides/guides/usage-accounting) against billing.
+
 ## Match centre verification on 26 December 2026
 
 Windows loopback, Node 24.24.0, npm 11.21.3, Edge, isolated PostgreSQL and Redis. Only synthetic providers were used here. GitHub Actions run 51834602289 passed for the previous revision `8d45f0e`. The match centre in `d203082` was verified locally.
