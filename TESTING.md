@@ -35,6 +35,52 @@ Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. T
 (Invoke-WebRequest http://127.0.0.1:5173/api/ready).Content
 ```
 
+## Match centre verification on 26 December 2026
+
+Windows loopback, Node 24.24.0, npm 11.21.3, Edge, isolated PostgreSQL and Redis. Only synthetic providers were used here. GitHub Actions run 51834602289 passed for the previous revision `8d45f0e`. The match centre in `d203082` was verified locally.
+
+Lint, format checking, type checking and build passed. `npm.cmd test` passed 311 unit and contract tests. `npm.cmd run test:integration` passed 140 tests in 490.99 seconds. With `$env:PLAYWRIGHT_CHANNEL='msedge'`, `npm.cmd run test:e2e` first passed 50/51. Styling the unread dot had lost the named image role. Restoring “New messages” fixed the keyboard chat case. The full rerun passed 51/51 in 2.6 minutes, bringing the total to 502. An earlier screenshot invocation through `npx.cmd --no-install` failed in npm with “Class extends value undefined”. The installed Playwright CLI worked directly.
+
+The scorecard comparison in `750e3ff` checks the detailed cards after 270 consecutive attempts, including the chase and rollover. The first fixture omitted the top-level overs string and failed parsing. It now supplies both the delivery and score fields. `npm.cmd run test:cricket` independently reconciled 240,136 deliveries across 1,000 games.
+
+### Live deliveries across two local hubs
+
+The following checks used the shared calculation in `750e3ff`. Run `npm.cmd run test:distributed -- --summary=normal` and `npm.cmd run test:combined -- --summary=slow --ask=slow` separately with other benchmarks idle. Each measured 25 sockets per hub for sequences 218–267 with 2,500/2,500 receipts, no gaps, duplicates, inversions, invalid frames or measurements at or above one second. Times are milliseconds. Direct latency is the upper bound from before COMMIT. The last two columns distinguish steady intervals between acknowledgements from startup lateness after accelerated prefill.
+
+| Workload                                 |   p50 |   p95 |   p99 |   Max | Longest interval | First deadline late |
+| ---------------------------------------- | ----: | ----: | ----: | ----: | ---------------: | ------------------: |
+| Normal recap                             | 11.22 | 55.48 | 90.17 | 92.65 |          2676.58 |                4342 |
+| Slow recap and Ask, predictions and chat | 15.07 | 29.43 | 47.62 | 50.90 |          2524.52 |                1963 |
+
+Both runs delivered 100 recap updates each. Recovery matched 2,164 receipts including all 135 replays with a 38.96 ms maximum catch-up. The Redis outage matched 30/30 live receipts and three queued publications drained in 2,565 ms from restart. The mixed run included 450 prediction submissions, 294 chat attempts, 14,050 chat receipts and nine successful Ask requests (p95 3,527.42 ms).
+
+The prior comparable maxima were 129.20 and 83.99 ms. Local variation and different host load prevent attributing a change to the client. The previous **3,323.18 ms** overlapping interval and **4,265 ms** interruption remain release risks. Startup lateness is also unresolved. These observations cannot establish a continuous cadence or deployed latency.
+
+### Local TLS rehearsal
+
+`npm.cmd run test:production` passed on disposable Docker volumes with AI disabled. Two hubs behind Caddy each served 25 WSS clients. Sequences 29–78 accounted for 2,500/2,500 deliveries with zero missing, duplicate, inverted, mismatched or over-budget receipts. Latency p50/p95/p99/max was 20/89/108/109 ms (previous maximum 102 ms). The maximum interval was 2,515 ms. Ten reconnects replayed 60 deliveries with a maximum catch-up of 54.51 ms.
+
+Migration, signup, cross-hub authentication, rate limits and a settled eight-run over worth ten points passed. The mobile browser rejoined after losing one API. Redis recovery took 2,622 ms with two pending publications. Restart preserved 24 deliveries and a separate backup restored through #86 and reached #89.
+
+### Browser observations
+
+A controlled chase at sequence 236 showed Hills 135/5 after 17.4 overs, needing 24 from 14. On the original 390 × 844 screen the latest ball was below the fold. The new header shows the recorded two runs before any commentary is available. Screenshots used the same seeded innings and synthetic commentary at 320, 390 and 1,440 px. They remain local.
+
+The first layout pass exposed artwork extending beyond the 320 px score area. The corrected illustration stays within the available width. The short landscape test then found a partially visible latest ball. A shorter score header resolved it. The initial comparison of two tabs incorrectly expected identical visible text on compact and expanded screens. Both now check the score, overs and chase against the API and compare the full score data. With a background tab and no fixture deliveries during navigation the ten-second stall detector reconnected at #130. Advancing play through each view with the interactive tab in front verified one snapshot and one socket per tab from #125 through #134. The independent stall tests still exercise the original deadline.
+
+The layout case visits all five views at 320 × 568, 360 × 640, 390 × 844, 412 × 915, 768 × 1024, 1024 × 768, 1440 × 900, 667 × 320 and 390 × 460. It checks document and component widths, non-overlapping navigation targets of at least 44 × 44 CSS pixels, score, latest ball, chat input, an 80-character fan name, multilingual text, a draft and a radio selection. Keyboard checks include focus on Scorecard and the recap heading, changing innings, pausing the feed and retrying a failed snapshot. Physical keyboards on phones, assistive technology speech output and deployed performance remain unverified.
+
+### Compiled feed comparison
+
+At 390 × 844, two samples of 40 consecutive deliveries per version ran in Edge in baseline, current, current, baseline order. Each started after #24 in a fresh fixture. A socket message listener recorded arrival before application handling. A mutation observer matched the new first feed item by sequence through #64. This measures browser processing to DOM update, excluding transport and paint.
+
+| Build     | Median |    p95 | Maximum |  JS gzip | CSS gzip |
+| --------- | -----: | -----: | ------: | -------: | -------: |
+| `8d45f0e` | 0.9 ms | 1.8 ms |  2.1 ms | 93.58 kB |  6.73 kB |
+| `d203082` | 0.9 ms | 1.6 ms |  3.7 ms | 96.86 kB |  7.98 kB |
+
+The median held steady and the worst sample increased. These short trials do not establish a sustained change. The first baseline build lacked the root TypeScript configuration. After restoring it, attempts to serve intercepted HTML still failed because Edge blocked loopback socket access. Only runs with both builds served directly by Vite preview on loopback are counted.
+
 ## AI evaluation
 
 Use the isolated test containers. `npm.cmd run test:summary` selects recap tests. `npm.cmd run test:ai` runs the four feature suites plus shared accounting. Both use fixtures. For delivery testing run `npm.cmd run test:distributed -- --summary=normal` and `npm.cmd run test:combined -- --summary=slow --ask=slow`. The distributed driver also accepts `--summary=failed` for a transient error. The normal run includes a real interruption of a disposable Redis instance.
