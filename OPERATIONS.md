@@ -1,6 +1,6 @@
 # Single-host operations
 
-The production stack targets Ubuntu 24.04 LTS with Docker Engine, the Compose v2 plugin and a direct DNS record. Two hubs share one machine. Losing that host stops every service. There is no deployed endpoint or measured host capacity yet.
+The production stack targets Ubuntu 24.04 LTS with Docker Engine, the [Compose v2 or v5 plugin](https://docs.docker.com/compose/intro/history/) and a direct DNS record. Two hubs share one machine. Losing that host stops every service. There is no deployed endpoint or measured host capacity yet.
 
 ## Rehearse on a development machine
 
@@ -16,33 +16,44 @@ For installed Edge, set `$env:PLAYWRIGHT_CHANNEL = 'msedge'` instead of installi
 
 Only the rehearsal overlay publishes these two loopback ports. Caddy uses its internal CA for localhost. The Node clients trust that particular CA and check the name. A temporary browser pins the verified leaf public key. No system trust store changes. See [test scope and measurements](TESTING.md).
 
-## Plan the host
+## Check the existing EC2 host
 
-Before provisioning, confirm the target, region, owner, existing data, approval for charges, DNS control, administrative access, backup destination and recovery point. Check the SSH host fingerprint independently. Keep the private key locally. Check that the bridge range does not overlap a private network or VPN. Changing that range also requires changing the exact Caddy peer in the API validator, Compose and tests.
+Use strict SSH host verification, an existing local identity and no agent forwarding. Check the instance ID, region and zone against the approved target. Inspect `ip route`, `ss -lnt`, `df -h /`, `free -h`, `timedatectl`, `sudo ufw status verbose` and `systemctl --failed`. Confirm the Elastic IPv4 association and the security group separately in EC2 before activation. Restrict SSH to the administrative source. Only Caddy needs inbound TCP 80 and 443 for the application. Review IPv6 separately.
 
-For an authorized Lightsail installation, the following steps use a single public IPv4 address.
+Use `sudo docker` on a host with sudo-based administration. Inspect `ps -a`, `volume ls`, `network ls` and the IPAM configuration of existing networks. Check for collisions with the API bridge `172.30.239.0/28`, including VPN and VPC routes. Changing it also requires changing the exact peer address in the API validator, Compose and tests. Avoid publishing storage and API ports even with a firewall. [Docker can divert published traffic before UFW filtering](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
 
-1. Check **Instances**, **Networking**, **Storage** and **Domains & DNS** in the [Lightsail console](https://lightsail.aws.amazon.com/). Verify ownership and use of any existing resources. Record the old DNS value and TTL. Check for conflicting A, AAAA or CNAME records at the authoritative DNS provider.
-2. For a new host, choose **Create instance**, **Asia Pacific (Mumbai)**, **Linux/Unix**, **OS Only**, **Ubuntu 24.04 LTS**. Select an SSH key whose private half you control. Confirm the IPv4 bundle, disk and transfer allowance before choosing **Create instance**. The initial sizing candidate is 8 GB RAM, 2 vCPUs and 160 GB SSD. Check current [pricing and regional allowances](https://aws.amazon.com/lightsail/pricing/).
-3. Under the instance's **Networking** tab, restrict SSH TCP 22 to the administrator's source IP. Allow only TCP 80 and 443 for application traffic at cutover. Review IPv6 separately if enabled. Under **Networking → Create static IP**, select Mumbai and the instance, name the address and attach it. See [static IP instructions](https://docs.aws.amazon.com/lightsail/latest/userguide/lightsail-create-static-ip.html).
-4. For off-host copies, choose **Storage → Create bucket**, Mumbai, an approved plan and a unique name. Keep [bucket permissions](https://docs.aws.amazon.com/lightsail/latest/userguide/amazon-lightsail-faq-buckets.html) private. Confirm encryption, retention, independent recovery access and a tested transfer method before relying on it.
-5. At cutover, create an **A** record for the approved subdomain pointing directly to the attached IPv4. In an existing Lightsail zone use **Domains & DNS → zone → DNS records → Add record**. Otherwise use the current authoritative provider. Leave unrelated records and nameservers unchanged. Avoid another proxy in front of Caddy. Confirm DNS resolution and reachability before starting public TLS.
+Keep the following directories under the deployment user's home, owned by that user with mode 0700. Check ownership and reject symlinks before reusing paths.
+
+- `~/.krikbuzz/incoming/` holds checked archives and their checksums.
+- `~/.krikbuzz/releases/<full-commit>/` holds a separate tracked tree per release. Retain the previous compatible release and image tags for rollback.
+- `~/.krikbuzz/.env.production` is a private 0600 file generated only after hostname approval.
+- `~/.krikbuzz/backups/` stages encrypted copies. `~/.krikbuzz/scripts/` is reserved for reviewed host maintenance jobs. Use the versioned tools in each release's `ops/` for setup.
 
 ## Prepare a release
 
-Use the [Docker Engine instructions for Ubuntu](https://docs.docker.com/engine/install/ubuntu/), including Buildx and the Compose plugin. Check `docker version`, `docker compose version`, `systemctl is-enabled docker`, clock synchronization and free disk. Restrict Docker access like root access. Check published ports explicitly because Docker port publishing can bypass host firewall rules.
+Check `sudo docker version`, `sudo docker compose version`, `sudo docker buildx version` and `systemctl is-enabled docker`. Restrict Docker access like root access. Build each target separately on a small host and avoid building during live play or benchmarks. Watch CPU, swap, free space and build-cache growth. No CPU or memory limits are assumed.
 
 Export only a reviewed, verified Git revision on the development machine. For example, after checking `git status -sb`, `git rev-parse HEAD` and the tracked names, use `git archive --format=tar -o ../release.tar HEAD`. Verify a SHA-256 checksum at both ends. Transfer only this archive over approved SSH and extract into a new empty release directory. No repository login, working directory, `.env`, backup or cloud key belongs in it.
+
+Compare `tar -tf` with `git ls-tree -r --name-only` before transfer. Use SFTP or SCP with strict host verification. On the host check `sha256sum` against the locally recorded digest before extraction. Create the revision directory with `mkdir -m 700` without `-p` so an existing release stops the operation. Extract as the deployment user with `tar --no-same-owner --same-permissions -xf "$ARCHIVE" -C "$RELEASE"` for the verified Git archive. Keep the non-executable PostgreSQL initialization script readable by the container user (0644). Do not use a recursive permission change. Check the extracted tree against the archive.
+
+## Activation inputs
+
+A custom domain or a free DNS hostname can work if the operator controls the record, renewal and certificate issuance. Use a bare lowercase DNS name with ordinary ASCII labels and an alphabetic suffix. Do not use a URL, wildcard, port, forwarding service or additional HTTP proxy. Check provider renewal rules, CAA restrictions and shared-domain certificate limits. Record the current DNS values and TTL. With authorization, set the host's A record to the associated Elastic IPv4 using the authoritative DNS provider. Resolve it from independent resolvers and check for a conflicting CNAME or stale AAAA before starting [Caddy automatic HTTPS](https://caddyserver.com/docs/automatic-https).
+
+The generator sets `KB_HOST`, `KB_RELEASE`, `KB_NAMESPACE`, `KB_POSTGRES_PASSWORD`, `KB_OWNER_PASSWORD`, `KB_DB_PASSWORD` and `KB_JWT_SECRET`. Redis is unauthenticated within the isolated storage network. Do not attach untrusted clients. The SPA uses same-origin `/api` and `/ws` without separate origin or endpoint variables. The two APIs share the signing key and issue 30-minute sessions. The release fixes `AI_ENABLED=false` and `CHAT_MODERATION_PROVIDER=off`. Leave provider credentials out of the release and generated settings. Future provider support requires separate validation and a private server-only secret source.
 
 Keep a private configuration directory outside all releases. From the release directory, on first installation only, generate a new file with Node 24. Set `SITE` to the bare public hostname and `REV` to the verified revision first. Use a separate, restricted shell without inherited `KB_*` overrides. The example uses the same Node image as the application build.
 
 ```bash
+set -eo pipefail
 umask 077
 install -d -m 700 "$HOME/.krikbuzz"
 export SETTINGS="$HOME/.krikbuzz/.env.production"
-docker run --rm --network none --user "$(id -u):$(id -g)" \
+sudo docker run --rm --network none --user "$(id -u):$(id -g)" \
   -v "$PWD/ops/configure.mjs:/configure.mjs:ro" -v "$HOME/.krikbuzz:/private" \
-  node:24.24.0-bookworm-slim node /configure.mjs /private/.env.production "${SITE:?}" "${REV:?}"
+  node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 \
+  node /configure.mjs /private/.env.production "${SITE:?}" "${REV:?}"
 ```
 
 The generator refuses to overwrite a file. It generates independent 32-byte hexadecimal secrets for bootstrap, migrations, runtime and signing, plus a shared namespace. Back up this file separately under encryption. For later releases retain the file and change only `KB_RELEASE` to the new verified tag. PostgreSQL initializes roles only on an empty volume. Replacing a password in Compose alone cannot rotate an existing database role. Changing the signing key invalidates sessions and changes rate-limit keys.
@@ -53,11 +64,19 @@ Run the following Bash function in the new tracked release directory. Use a stab
 
 ```bash
 kb() {
-  docker compose --env-file "${SETTINGS:?}" -p krikbuzzprod \
+  sudo docker compose --env-file "${SETTINGS:?}" -p krikbuzzprod \
     -f compose.production.yaml -f compose.public.yaml "$@"
 }
 kb --profile tools config --quiet
-kb build api-a caddy
+kb build api-a
+kb build caddy
+```
+
+### Initialize or upgrade
+
+Only after approval, start the private storage services. Verify the expected project and volumes before every write.
+
+```bash
 kb up -d --wait postgres redis
 ```
 
@@ -66,18 +85,40 @@ For upgrades, first review all schema changes, check available space, quiesce wr
 ```bash
 kb run --rm -T migrate
 kb run --rm -T tools
-kb up -d --no-build --wait --wait-timeout 90
+kb up -d --no-build --wait --wait-timeout 90 api-a api-b simulator publisher
+kb exec -T simulator node server/dist/simulate.js --status
+```
+
+### Open the public edge
+
+Only after approving public traffic and certificate issuance, run the following from the same release.
+
+```bash
+kb up -d --no-build --wait --wait-timeout 90 caddy
 kb ps
 kb exec -T simulator node server/dist/simulate.js --status
 ```
 
-Stop at any failed command. The tool services exit after migration or idempotent seed. Caddy uses persistent data for ACME account and certificate state. Serve ports 80 and 443 only after DNS, public certificate issuance and traffic are approved. The first validation should include the exact health response, readiness, two advancing snapshots, an incognito scorecard and a WSS reconnect. Confirm both hub names in `X-Krikbuzz-Hub`. Performance on a public link needs a separately approved measurement.
+Stop at any failed command. The tool services exit after migration or idempotent seed. Caddy uses persistent data for ACME account and certificate state. Serve ports 80 and 443 only after DNS, public certificate issuance and traffic are approved. The first validation should include the exact health response, readiness, two advancing snapshots, an incognito scorecard and a WSS reconnect. Confirm both hub names in `X-Krikbuzz-Hub` on HTTP responses. Open two guest WSS sessions and check each hub’s active count in its logs. Resume from the last applied sequence and compare with HTTP history. With an approved test fan, verify signup, login, one open-over prediction and its settled leaderboard entry. Confirm that chat stays read-only. Verify persisted history and session validity after an authorized rolling hub restart. Performance on a public link needs a separately approved measurement.
 
-For a controlled account, supply `ACCOUNT_EMAIL`, `ACCOUNT_NAME` and `ACCOUNT_PASSWORD` from a private, temporary environment. Use `kb run --rm -T -e ACCOUNT_EMAIL -e ACCOUNT_NAME -e ACCOUNT_PASSWORD tools node server/dist/account.js fan` and unset the values immediately. Substitute `admin` only for an authorized operator. Do not share admin credentials with guests.
+For a controlled account, export `ACCOUNT_EMAIL`, `ACCOUNT_NAME` and `ACCOUNT_PASSWORD` from a private, temporary environment. Use a subshell with tracing off and a hidden prompt for the password. Pass only those variables through sudo and let the subshell exit immediately. Substitute `admin` only for an authorized operator. Do not share admin credentials with guests.
+
+```bash
+(
+  set +x
+  read -rp 'Account email? ' ACCOUNT_EMAIL
+  read -rp 'Display name? ' ACCOUNT_NAME
+  read -rsp 'Password? ' ACCOUNT_PASSWORD
+  export ACCOUNT_EMAIL ACCOUNT_NAME ACCOUNT_PASSWORD
+  sudo --preserve-env=ACCOUNT_EMAIL,ACCOUNT_NAME,ACCOUNT_PASSWORD docker compose \
+    --env-file "${SETTINGS:?}" -p krikbuzzprod -f compose.production.yaml -f compose.public.yaml \
+    run --rm -T -e ACCOUNT_EMAIL -e ACCOUNT_NAME -e ACCOUNT_PASSWORD tools node server/dist/account.js fan
+)
+```
 
 ## Monitor and recover
 
-- Check `kb ps`, `kb stats --no-stream`, `df -h` and `docker system df`. Keep space for database growth, WAL, Redis append-only rewrites, a restore, old release images and logs. Monitor both free bytes and inodes. At 2.5 seconds per ball the history grows by about 34,560 deliveries daily. Measure actual database size with `SELECT pg_size_pretty(pg_database_size(current_database()));` and forecast from the daily change.
+- Check `kb ps`, `kb stats --no-stream`, `df -h` and `sudo docker system df`. Keep space for database growth, WAL, Redis append-only rewrites, a restore, old release images and logs. Monitor both free bytes and inodes. At 2.5 seconds per ball the history grows by about 34,560 deliveries daily. Measure actual database size with `SELECT pg_size_pretty(pg_database_size(current_database()));` and forecast from the daily change.
 - Review recent logs privately with `kb logs --since 10m --tail 100 simulator publisher api-a api-b caddy`. The local log driver rotates three 10 MB files per service. Look for delayed ticks, retry counts, pool timeouts, disconnected subscriptions, slow readers and publication lag. HTTP health measures only the responding process. Readiness includes PostgreSQL and Redis. A 503 during Redis loss is intentional.
 - Check the committed cursor and age every few seconds. Alert on gaps over three seconds and a growing publication backlog. Review pending commentary before enabling any inference. Run the query below with `kb exec -T postgres psql -X -U postgres -d krikbuzz`. The worker health checks watch progress in tmpfs and can lag a short stall. Health status alone does not restart a hung process or page an operator.
 - For a stall, inspect the simulator status, PostgreSQL locks, logs, disk, CPU and checkpoint errors. Resolve the cause before `kb restart simulator`. Never adjust the sequence, clear the scorecard or start an extra writer. For backlog, inspect Redis availability and the publisher first. Restore the service, watch the backlog drain and leave publication markers intact. A failed hub can be restarted separately. Expect clients to reconnect from their last applied sequence.
@@ -98,24 +139,25 @@ Use a restricted directory outside the build context. Take a consistent logical 
 
 ```bash
 set -eo pipefail
+sudo -v
 umask 077
 install -d -m 700 "$HOME/.krikbuzz/backups"
 archive="$HOME/.krikbuzz/backups/$(date -u +%Y%m%dT%H%M%SZ).dump.gpg"
 kb exec -T postgres pg_dump -U postgres -Fc --no-owner --no-acl krikbuzz |
   gpg --encrypt --recipient "${BACKUP_RECIPIENT:?}" --output "$archive"
-sha256sum "$archive" > "$archive.sha256"
+(cd "$(dirname "$archive")" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")
 ```
 
-Copy the encrypted file and checksum to the approved private off-host destination. Verify the checksum after download. Keep multiple generations with a tested retention limit. Record the revision, schema version, backup time and last observed sequence. Daily dumps alone can lose up to a day of writes. Tighter objectives require more frequent backups or WAL archiving. No scheduled transfer or alert service is included.
+An encrypted root volume and a copy on the same instance share a failure domain. For an existing private off-host destination, pull the encrypted archive and checksum over verified SSH from an operator-controlled machine. Use public-key encryption on the host and keep the decryption key off it. Check the downloaded digest against the original with `Get-FileHash -Algorithm SHA256` in PowerShell. For a portable checksum file, generate and check it from the backup directory using the archive basename. Verify decryption and a full restore in isolation. Keep seven daily and four weekly verified copies off-host if space allows, plus a pre-upgrade copy until rollback closes. Retain the latest two verified copies on host subject to capacity. Rotate only after verifying the replacement and checking retention holds. No S3 bucket, snapshot or IAM role is required for this approach. Record the revision, schema version, backup time and last observed sequence. Daily dumps alone can lose up to a day of writes. Tighter objectives require more frequent backups or WAL archiving. No scheduled transfer or alert service is included.
 
-Restore first to a **fresh project** with a distinct project name and new volumes. Use the matching release and an isolated PostgreSQL instance of a compatible major version. The example starts only PostgreSQL and the simulator on the storage network. Use a separate host or stop the original stack with `kb down` in a maintenance window if Docker reports a subnet conflict. Preserve all volumes.
+Restore first to a **fresh project** with a distinct project name and new volumes. Use the matching release and an isolated PostgreSQL instance of a compatible major version. The example starts only PostgreSQL and the simulator on the storage network. Prefer a separate isolated recovery machine. Stop if the chosen project, volumes or subnet conflict with an existing deployment. Preserve all volumes. The example assumes the same Bash error handling, a trusted archive and access to the recovery key on the isolated machine.
 
 ```bash
 restore_stack() {
-  docker compose --env-file "${SETTINGS:?}" -p "${FRESH_PROJECT:?}" -f compose.production.yaml "$@"
+  sudo docker compose --env-file "${SETTINGS:?}" -p "${FRESH_PROJECT:?}" -f compose.production.yaml "$@"
 }
 restore_stack up -d --wait postgres
-sha256sum --check "$archive.sha256"
+(cd "$(dirname "$archive")" && sha256sum --check "$(basename "$archive").sha256")
 gpg --decrypt "$archive" | restore_stack exec -T postgres pg_restore --exit-on-error \
   --no-owner --no-acl --role=krikbuzz_owner -U postgres -d krikbuzz
 restore_stack run --rm -T migrate
