@@ -3,6 +3,7 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { expect, it, vi } from 'vitest'
 import { askResponse } from '@krikbuzz/shared'
 import { createApp } from '../../server/src/app.js'
+import * as stats from '../../server/src/ask-stats.js'
 import { askSettings, capture, history } from '../../server/src/ask.js'
 import { groqProvider } from '../../server/src/groq.js'
 import { ProviderError, type Provider } from '../../server/src/inference.js'
@@ -435,6 +436,95 @@ it.each([true, false])(
       expect(ledger.rows[0].reserved).toBeGreaterThan(512)
       if (verified) expect(ledger.rows[1].output_tokens).toBe(84)
     } finally {
+      await close()
+    }
+  },
+)
+
+it.each([400, 200])(
+  'rejects a failed operation enum before execution (HTTP %i), then grounds all mobile suggestions',
+  async (status) => {
+    const top = 'Who is the top scorer?'
+    const suggestions = [
+      [top, select('get_leaders', 'runs')],
+      [last, latest],
+      [score, select('get_match_state', 'score')],
+    ] as const
+    // Synthetic planner responses. Only the 400 type, code, path and counts
+    // are from the deduplicated export. Neither the question nor the rejected
+    // name is known. Here the adapter receives usage, unlike the deployed row.
+    const names: string[][] = []
+    const provider = groqProvider('fixture', model, async (_, init) => {
+      const request = JSON.parse(String(init?.body))
+      names.push(
+        request.response_format.json_schema.schema.properties.operations.items.properties.name.enum,
+      )
+      const first = names.length === 1
+      if (first && status === 400)
+        return Response.json(
+          {
+            error: {
+              type: 'invalid_request_error',
+              code: 'json_validate_failed',
+              message: '/operations/0/name failed the allowed enum',
+            },
+            usage: { prompt_tokens: 694, completion_tokens: 66 },
+          },
+          { status },
+        )
+      const question = JSON.parse(request.messages[1].content).question
+      const value = first
+        ? select('synthetic_unknown_operation', 'runs')
+        : suggestions.find(([q]) => q === question)?.[1]
+      return Response.json({
+        model,
+        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(value) } }],
+        usage: { prompt_tokens: 701, completion_tokens: 84 },
+      })
+    })
+    const { c, ask, close } = await setup(
+      askSettings(provider, { AI_PROFILE: 'continuous', AI_GROQ_DAILY_CENTS: '15' }),
+    )
+    const execute = vi.spyOn(stats, 'answer')
+    try {
+      await c.tick(1)
+      const rejected = await ask(top)
+      expect(rejected.statusCode).toBe(503)
+      expect(rejected.json()).toEqual({ error: 'Ask temporarily unavailable. Please retry.' })
+      expect(execute).not.toHaveBeenCalled()
+      expect(names).toHaveLength(1)
+      expect(names[0]).toHaveLength(12)
+      expect(names[0]).not.toContain('synthetic_unknown_operation')
+      for (const [q, selection] of suggestions) {
+        const result = await ask(q)
+        expect(result.statusCode).toBe(200)
+        const reply = askResponse.parse(result.json())
+        expect(reply).toMatchObject({ status: 'answered', gameId: 1, asOfSeq: 1 })
+        expect(names.at(-1)).toContain(selection.operations[0]!.name)
+        if (q === top) expect(reply.answer).toBe('Leader · A. Rao (1 run from 1 ball).')
+        if (q === last) {
+          expect(reply.answer).toContain('A. Rao')
+          expect(reply.evidence[0]?.samples[0]?.seq).toBe(1)
+        }
+        if (q === score) expect(reply.answer).toBe('Coast 1/0 after 0.1 overs.')
+      }
+      expect(execute).toHaveBeenCalledTimes(3)
+      const refusal = await ask('Who will win tomorrow?')
+      expect(askResponse.parse(refusal.json()).status).toBe('unsupported')
+      expect(names).toHaveLength(4)
+      const ledger = await c.pool.query(
+        `select outcome,input_tokens,output_tokens,cooldown from ai_requests
+         where feature='ask' and provider='groq' and model=$1 order by started_at`,
+        [model],
+      )
+      expect(ledger.rows.map((r) => r.outcome)).toEqual(['invalid', 'ok', 'ok', 'ok'])
+      expect(ledger.rows.every((r) => r.cooldown === null)).toBe(true)
+      expect(ledger.rows[0]).toMatchObject({
+        input_tokens: status === 400 ? 694 : 701,
+        output_tokens: status === 400 ? 66 : 84,
+      })
+    } finally {
+      execute.mockRestore()
       await close()
     }
   },
