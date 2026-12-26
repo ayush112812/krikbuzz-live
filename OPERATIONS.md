@@ -1,6 +1,6 @@
 # Single-host operations
 
-The production stack targets Ubuntu 24.04 LTS with Docker Engine, the [Compose v2 or v5 plugin](https://docs.docker.com/compose/intro/history/) and a direct DNS record. Two hubs share one machine. Losing that host stops every service. There is no deployed endpoint or measured host capacity yet.
+The production stack targets Ubuntu 24.04 LTS with Docker Engine, the [Compose v2 or v5 plugin](https://docs.docker.com/compose/intro/history/) and DNS pointing to Caddy. Two hubs share one machine. Losing that host stops every service. No public endpoint or deployed load result has been verified.
 
 ## Rehearse on a development machine
 
@@ -33,7 +33,7 @@ Keep the following directories under the deployment user's home, owned by that u
 
 Check `sudo docker version`, `sudo docker compose version`, `sudo docker buildx version` and `systemctl is-enabled docker`. Restrict Docker access like root access. Build each target separately on a small host and avoid building during live play or benchmarks. Watch CPU, swap, free space and build-cache growth. No CPU or memory limits are assumed.
 
-Export only a reviewed, verified Git revision on the development machine. For example, after checking `git status -sb`, `git rev-parse HEAD` and the tracked names, use `git archive --format=tar -o ../release.tar HEAD`. Verify a SHA-256 checksum at both ends. Transfer only this archive over approved SSH and extract into a new empty release directory. No repository login, working directory, `.env`, backup or cloud key belongs in it.
+Export only a reviewed, CI-passing revision on the development machine. Pin its full SHA independently of any later local commits. Use `git -c tar.umask=0022 archive --format=tar --output=$archive $revision` in PowerShell with a new output path. Verify a SHA-256 checksum at both ends. Transfer only the approved archive and digest over verified SSH and extract into a new empty release directory. No repository login, working directory, `.env`, backup or cloud key belongs in it.
 
 Compare `tar -tf` with `git ls-tree -r --name-only` before transfer. Use SFTP or SCP with strict host verification. On the host check `sha256sum` against the locally recorded digest before extraction. Create the revision directory with `mkdir -m 700` without `-p` so an existing release stops the operation. Extract as the deployment user with `tar --no-same-owner --same-permissions -xf "$ARCHIVE" -C "$RELEASE"` for the verified Git archive. Keep the non-executable PostgreSQL initialization script readable by the container user (0644). Do not use a recursive permission change. Check the extracted tree against the archive.
 
@@ -70,6 +70,14 @@ The owner reports an existing m7i-flex.large in Mumbai with an associated Elasti
 4. Keep inference disabled for the initial checks. For the separately approved AI phase, merge [the selected route settings](ops/ai-profile.example) into the protected file and follow [AI activation](#production-ai-activation). Keep budget approval and secret mounts separate. Verify actual per-feature routes, spend, quality, oldest pending age and live score gaps. Do not substitute an unapproved model on failure.
 5. If AI degrades, disable the workers and roll the hubs back to the base definition. For a routing regression, restore the last compatible Caddy definition, hostname settings and image, validate and recreate only the edge. Preserve certificate volumes. For schema incompatibility follow the separate backup restore procedure. Recheck the score cursor and public routing before reopening traffic.
 
+### Read-only host inspection on 26 December 2026
+
+Strict SSH confirmed the intended Mumbai instance, Ubuntu 24.04.5 LTS, two vCPUs, 7,776 MiB RAM, 2,047 MiB unused swap and 42 GiB available on the 50 GiB disk. The clock was synchronized. Docker Engine 29.10.2 was active and enabled, Compose v5.8.1 and Buildx v0.39.1 were present. The observed routes and Docker networks did not overlap the backend subnet. The only non-loopback TCP listener was SSH. UFW denied incoming traffic by default but allowed TCP 22, 80 and 443 from anywhere on both address families. Verify the security group restricts SSH to the administrative source before launch.
+
+The system resolver returned the intended IPv4 for the apex and a CNAME to the apex for www, with no AAAA answers. Confirm independent DNS, CAA policy, address association, security group ingress, storage encryption and outbound certificate access before opening Caddy. No external HTTP, WSS or certificate test was made.
+
+The host had a staged release and server/proxy images at `2ab4f0b`, PostgreSQL 17.9 and Redis 7.4.8 images, zero containers and zero Docker volumes. Its SQL files 0000–0004 matched the candidate archive byte for byte. It lacks 0005–0007 and the generation overlay. The private deployment directories were mode 0700. No production settings, staged backups or maintenance scripts were present. GPG was installed, with no user keyring directory observed. No running database existed to verify schema, application data or activation cursors. Check for independent backups and confirm first installation before creating storage. The old images alone do not provide a verified rollback.
+
 ## Release gates
 
 - Use the approved private full revision and a clean tracked archive. Verify the commit, CI, image tags and digest. The earlier checkpoint alone lacks migration 0007 and the generation overlay.
@@ -95,7 +103,7 @@ kb run --rm --no-deps -T --entrypoint caddy caddy validate --config /etc/caddy/C
 
 ### Initialize or upgrade
 
-Only after approval, start the private storage services. Verify the expected project and volumes before every write.
+Only after approval, start the private storage services. Verify the expected project and volumes before every write. If any prior data exists, first use the **previous** stack to quiesce writes and complete the [backup and isolated restore](#backup-restore-and-rollback) below. On a confirmed empty installation, secure the generated settings and recovery key separately, then back up the seeded database before starting play.
 
 ```bash
 kb up -d --wait postgres redis
@@ -106,8 +114,38 @@ For upgrades, first review all schema changes, check available space, quiesce wr
 ```bash
 kb run --rm -T migrate
 kb run --rm -T tools
+kb exec -T postgres psql -X -v ON_ERROR_STOP=1 -U postgres -d krikbuzz <<'SQL'
+BEGIN READ ONLY;
+SELECT count(*) AS migrations, count(DISTINCT hash) AS distinct_hashes,
+       bool_or(hash='d088429ded68368defeca03acae91798a58eb04688f94a4da8ef04d4076ffe6d') AS has_0007
+  FROM drizzle.__drizzle_migrations;
+SELECT latest_seq, publish_after FROM matches WHERE id='demo';
+SELECT feature, after_seq FROM ai_activation;
+SELECT count(*) FROM pg_trigger WHERE tgrelid='ai_requests'::regclass
+  AND tgname='count_usage' AND tgenabled='O';
+COMMIT;
+SQL
+```
+
+For the current schema require 8 migrations, 8 distinct hashes, the tracked 0007 digest, one enabled usage trigger and one demo row. On a fresh seed expect both sequences to be zero and no activation rows. Stop on any mismatch. Verify the encrypted backup and isolated restore before continuing. Decide the generation boundary before starting play. The default first start skips all previous history. If separately approved to account for every ball from a new seed, pin both cursors now with the two `--activate` commands below and confirm zero. This records future work without starting inference. Reserve recovery capacity for the entire interval until activation.
+
+```bash
+# Only for an approved early boundary, once per feature
+kb run --rm --no-deps -T tools node server/dist/ai-status.js --activate commentary
+kb run --rm --no-deps -T tools node server/dist/ai-status.js --activate summary
+```
+
+Start the base services with AI off. Confirm both readiness responses, two increasing simulator sequences, no pending publications and the intended activation state before opening the edge.
+
+```bash
 kb up -d --no-build --wait --wait-timeout 90 api-a api-b simulator simulator-standby publisher
+for hub in api-a api-b; do
+  kb exec -T "$hub" node -e 'fetch("http://127.0.0.1:3000/api/ready").then(async r=>{if(!r.ok||(await r.json()).status!=="ready")process.exit(1)})'
+done
 kb exec -T simulator node server/dist/simulate.js --status
+sleep 6
+kb exec -T simulator node server/dist/simulate.js --status
+kb run --rm --no-deps -T tools node server/dist/ai-status.js
 ```
 
 ### Open the public edge
@@ -119,6 +157,22 @@ kb up -d --no-build --wait --wait-timeout 90 caddy
 kb ps
 kb exec -T simulator node server/dist/simulate.js --status
 ```
+
+From an approved external Node 24 host, check the edge without following redirects or disabling certificate validation. Use Bash with `set -eo pipefail` and the approved site name. Require a direct 308 in all three cases. Run the reconnect probe from the tracked release tree.
+
+```bash
+SITE=krikbuzz.in
+path='/api/health?a=1&b=a%2Fb&b=2'
+for url in "http://$SITE" "http://www.$SITE" "https://www.$SITE"; do
+  result=$(curl -sS --max-time 10 -o /dev/null -w '%{http_code} %{redirect_url}' "$url$path")
+  test "$result" = "308 https://$SITE$path"
+done
+test "$(curl -fsS --max-time 10 "https://$SITE/api/health")" = '{"status":"ok"}'
+test "$(curl -fsS --max-time 10 "https://$SITE/api/ready")" = '{"status":"ready"}'
+node scripts/check-live.mjs "https://$SITE"
+```
+
+For the separately authorized latency trial synchronize both clocks and bound their offset before and after. Verify 50 simultaneous clients across both hubs, each receiving the same 50 consecutive committed deliveries through the final HTTP watermark. Compare immutable fields per sequence, recording later commentary independently. Require 2,500 receipts, no gaps, duplicates or inversions, every conservative live latency below one second and every persisted interval at most three seconds. Report p50, p95, p99 and maximum. Repeat with ten clients disconnected for 15 seconds across a rollover, verifying replay and resumed live traffic separately. The local `test:ws50` and Docker probe cannot measure this public path.
 
 Stop at any failed command. The tool services exit after migration or idempotent seed. Caddy uses persistent data for ACME account and certificate state. Serve ports 80 and 443 only after DNS, public certificate issuance and traffic are approved. The first validation should include the exact health response, readiness, two advancing snapshots, an incognito scorecard and a WSS reconnect. Confirm both hub names in `X-Krikbuzz-Hub` on HTTP responses. Open two guest WSS sessions and check each hub’s active count in its logs. Resume from the last applied sequence and compare with HTTP history. With an approved test fan, verify signup, login, one open-over prediction and its settled leaderboard entry. Confirm that chat stays read-only. Verify persisted history and session validity after an authorized rolling hub restart. Performance on a public link needs a separately approved measurement.
 
@@ -145,6 +199,43 @@ The development profile covers the latest eight completions within one hour and 
 
 The worker polls every five seconds with one database connection and a 30-second lease. The provider timeout defaults to ten seconds and cannot exceed 20. Transient failures wait at least ten then 40 seconds with jitter and respect longer cooldowns. Three attempts including lost calls exhaust a job. Permanent errors fail immediately. Budget denial defers a job for one minute without spending an attempt. Absolute defaults are one slot, one request and 4,000 tokens per minute, three requests and 12,000 tokens per day. Other feature shares remain unchanged. Every call must still fit both provider and model ceilings.
 
+## Capacity and spending gates
+
+Keep inference disabled until the owner approves account capacity and a spending ceiling. The [owner's 120-delivery run](TESTING.md#owner-run-granite-endurance) gives a conservative dashboard rate of 0.177 neurons per attempt. At a 2.5-second cadence, allow 6,117.12 neurons per day or 6,728.832 with 10% additional attempts. The remaining 3,271.168 of the [10,000 daily allocation](https://developers.cloudflare.com/workers-ai/platform/pricing/) must also cover other account usage and changes in prompt length. The provider resets at midnight UTC. Application checks use rolling windows.
+
+Daily workload floors below assume one match and no outside traffic. Round each feature's additional 10% up to whole requests. The token columns use the owner samples, rounding totals up. They are estimates of settled usage. Allow more for larger questions, chases, reasoning, pending calls, unknown usage, historical work and bursts.
+
+| Route               | Baseline requests/day | With allowance | Baseline tokens/day | With allowance |
+| ------------------- | --------------------: | -------------: | ------------------: | -------------: |
+| Granite commentary  |                34,560 |         38,016 |           2,788,704 |      3,067,575 |
+| Groq 120B Ask       |                   132 |            146 |             103,356 |        114,318 |
+| Groq 20B moderation |                   263 |            290 |              72,325 |         79,750 |
+| Groq 20B recaps     |                   290 |            319 |             180,090 |        198,099 |
+| Groq 20B combined   |                   553 |            609 |             252,415 |        277,849 |
+| Groq organization   |                   685 |            755 |             355,771 |        392,167 |
+
+The [Groq free limits](https://console.groq.com/docs/rate-limits) list 100 requests/day, 10 RPM, 8,000 TPM and 200,000 tokens/day per selected model. Both models exceed daily requests and 20B also exceeds daily tokens. Even moderation alone exceeds 100. A single fan can submit five messages in ten seconds. Five simultaneous reviews at the 1,794-unit fixture reservation need 8,970 units before any response settles. Daily counts alone cannot determine a peak minute or guarantee acceptance.
+
+Use [the route profile](ops/ai-profile.example) with [the limits example](ops/ai-limits.example) only if the effective account permits these peaks after reserving for other applications. Keep settings identical across hubs and workers. For a smaller approved allowance, lower the corresponding limits together and recheck the workload. The table includes defaults for omitted feature fields.
+
+| Rolling scope                                         | RPM |    RPD |     TPM |        TPD | Concurrent |
+| ----------------------------------------------------- | --: | -----: | ------: | ---------: | ---------: |
+| Cloudflare and commentary                             |  34 | 40,000 |  40,000 | 14,000,000 |          3 |
+| Groq organization                                     |  60 |  1,700 | 120,000 |  2,500,000 |         13 |
+| Groq 20B                                              |  48 |  1,300 |  85,000 |  1,500,000 |         10 |
+| Moderation                                            |  45 |    900 |  65,000 |  1,000,000 |          9 |
+| Recaps                                                |   2 |    400 |  15,000 |    500,000 |          1 |
+| Groq 120B and Ask                                     |  10 |    400 |  30,000 |  1,000,000 |          3 |
+| Historical work per provider, inside all other limits |   4 |  1,200 |  12,000 |    600,000 |          1 |
+
+Granite needs 24 RPM on average, 26.4 with evenly spread additional attempts. Plan for at least 27 in a smooth minute and use the 34 RPM ceiling for jitter and recovery. With 38,016 calls, just 1,984 daily slots remain under 40,000. Historical requests also share a 1,200/day cap. A full hour of missed play produces about 1,440 jobs, so clearing the older portion can take more than a day. Recovery leaves 10% minute headroom and a slot where the scope has more than one. It does not reserve daily headroom.
+
+The commentary worker has two lanes, an eight-second timeout, a 30-second lease and three total automatic attempts with jittered waits of 3–6 and 12–24 seconds. A permanently slow eight-second response in both lanes would supply only 15 RPM. The recap worker has one lane, a ten-second timeout, a 30-second lease and three attempts with 10–12 and 40–42 second waits. Ask gets five seconds and moderation four, with no automatic API retries. Rate limits can extend waits. A provider-wide Groq 429 can pause both models. It cannot pause Granite or the writer. A provider-specific credential failure persists until operator recovery. Lost responses can occupy a slot for 30 seconds and cost the full reservation for 24 hours.
+
+At the published [Granite](https://developers.cloudflare.com/workers-ai/platform/pricing/), [20B](https://console.groq.com/docs/model/openai/gpt-oss-20b) and [120B](https://console.groq.com/docs/model/openai/gpt-oss-120b) rates and rounded attempt counts, estimated daily usage before credits is about 7.38 US cents for Cloudflare and 10.72 for Groq. Suggested **initial** rolling guards are `KB_CF_CENTS=10` and `KB_GROQ_CENTS=15` only with approval. These gross usage limits can stop work early. For example, at a mean of 120 input and six output tokens, 38,016 Granite attempts would cost 10.31 cents before credits. That exceeds the ten-cent guard even though the neuron projection still fits. Confirm a full-game sample before relying on these settings. Keep unknown reservations fully charged.
+
+Over 37 full days the guards correspond to $3.70 and $5.55 before credits, taxes and any external charges. Require a separate total budget, provider-side controls where available and daily reconciliation. Leave paid overage and automatic funding off. Alert at 75% and 90% of each effective ceiling and on the first unknown usage, quota rejection, abnormal queue age or missing line. Pause the affected route on unexplained burn. No alerts or provider billing controls are provisioned here.
+
 ## Production AI activation
 
 The base stack starts without a provider. For a local check run `npm.cmd run test:production-ai` **separately** from `npm.cmd run test:production`. The first combines both overlays in a disposable project, uses generated dummy files, mounts a test-only fetch interceptor and makes the inference network internal. The normal rehearsal exercises disabled behavior. Neither check authorizes a provider call.
@@ -169,6 +260,28 @@ kb_ai() {
     -f compose.production.yaml -f compose.public.yaml -f compose.ai.yaml \
     --profile commentary --profile summary "$@"
 }
+```
+
+Run the following only after the separate inference and spending approval. Check both the actual approval value and limits file privately before rolling the hubs. An explicit recreation ensures the services read updated secret files. Stop on any loss of readiness.
+
+```bash
+kb_ai config --quiet
+for hub in api-a api-b; do
+  kb_ai up -d --no-deps --no-build --wait --force-recreate "$hub"
+  kb_ai exec -T "$hub" node -e 'fetch("http://127.0.0.1:3000/api/ready").then(async r=>{if(!r.ok||(await r.json()).status!=="ready")process.exit(1)})'
+done
+kb_ai up -d --no-deps --no-build --wait commentary summary
+kb run --rm --no-deps -T tools node server/dist/ai-status.js
+```
+
+Confirm both persisted boundaries and count unfinished pre-activation rows separately. Check commentary by sequence after the next ball, a grounded Ask reply and unsupported refusal, moderation 201/422 and cross-hub 429, and three cited recap highlights after an innings. Compare ledger routes and reported usage with provider dashboards. For an AI rollback use the following with the same project and unchanged database. Verify guest scores and read-only chat after each hub returns.
+
+```bash
+kb_ai stop commentary summary
+for hub in api-a api-b; do
+  kb up -d --no-deps --no-build --wait --force-recreate "$hub"
+done
+kb exec -T simulator node server/dist/simulate.js --status
 ```
 
 ## Commentary worker

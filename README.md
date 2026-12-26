@@ -78,7 +78,7 @@ Open **Chat** to read recent messages alongside the score. Scroll up to pause th
 
 Send `{"text":"What a shot!"}` to `POST /api/matches/:id/chat` with Bearer authentication. The server trims the text and accepts one line of up to 280 Unicode code points in a JSON body of at most 2,048 bytes. Extra fields, blank messages and invalid text return 400. Oversized bodies return 413. Missing or invalid credentials return 401 and unknown matches return 404. A committed message returns 201. A moderation block returns 422. Each account gets five attempts per rolling ten seconds across the APIs, including blocked and failed reviews. A sixth returns 429 with `Retry-After` in seconds. Unavailable moderation, storage or rate limiting returns 503. If a send loses its response, check recent chat before resending.
 
-Chat starts read-only. To enable paid moderation when authorized, set `CHAT_MODERATION_PROVIDER=groq` and supply `GROQ_API_KEY` privately in the ignored root `.env` before starting the APIs. `CHAT_MODERATION_MODEL` defaults to `openai/gpt-oss-20b`. Choose a model that supports strict JSON Schema and the adapter's reasoning settings. Moderation has its own opt-in and shares organization limits with commentary. Only submitted text and the fixed review instructions go to Groq. See [verification](TESTING.md) for the optional provider check.
+Chat starts read-only. To enable paid moderation locally when authorized, set `CHAT_MODERATION_PROVIDER=groq` and supply `GROQ_API_KEY` privately in the ignored root `.env` before starting the APIs. `CHAT_MODERATION_MODEL` defaults to `openai/gpt-oss-20b`. Moderation shares the selected 20B model allowance with recaps and the Groq organization allowance with Ask. Only submitted text and the fixed review instructions go to Groq. See [verification](TESTING.md) for the optional provider check.
 
 ## Ask the Match
 
@@ -124,9 +124,11 @@ The development profile stays restrictive. The continuous profile uses provider,
 
 ### Selected AI routes
 
-The owner completed a [paired comparison and ledger check](TESTING.md#owner-comparison-and-selected-routes). The preferred [opt-in profile](ops/ai-profile.example) selects Granite for ball commentary, Groq 120B for questions and Groq 20B for moderation and innings recaps. The model selects a delivery-specific wording from verified choices. Production stays off by default. Only mock runs belong in routine verification. See [the bounded test](TESTING.md#granite-endurance).
+The owner completed a [paired comparison](TESTING.md#owner-comparison-and-selected-routes) and [120-delivery Granite run](TESTING.md#owner-run-granite-endurance). The [opt-in profile](ops/ai-profile.example) uses Granite to select a delivery-specific line from verified choices, Groq 120B for questions and Groq 20B for moderation and innings recaps. The Groq free limits fall short of the [planned workload](OPERATIONS.md#capacity-and-spending-gates). Production inference stays off by default. Only mock runs belong in routine verification.
 
 ## AI usage
+
+Codex recorded the owner's Granite endurance results, reproduced an em dash decoding error in PowerShell and fixed report capture. Mocked tests checked a late selection through storage and replay, browser rendering and full-day reservation accounting. The model chooses between server-written lines. Six tokens was the average size of the JSON choice in the owner run.
 
 Codex implemented the warm simulator standby, PostgreSQL accounting and queue recovery, compact commentary selection, opt-in runtime configuration, bounded evaluation and local routing checks. Comparing post-prefill startup with steady play showed that worker startup time was consuming the first deadline. Synthetic selection tests check grounding. The owner tested both real routes on ten deliveries. Independent language review and sustained provider capacity remain open.
 

@@ -58,7 +58,9 @@ All 24 succeeded. The eleven Groq commentary rows include the earlier 216/62 smo
 
 ### Selected operating forecast
 
-Use 37 full days, ₹90/USD, the new 74/6 Granite observation, and the individual Groq observations above. Apply 10% extra attempts at the same average usage to all four features. This is planning arithmetic. Short test samples, unrelated account traffic, daily variation, unknown usage, tax and FX can change actual spend.
+The table retains the ten-call comparison for reference. Use the [owner's endurance measurement](#owner-run-granite-endurance) for daily Granite planning and the [production limits](OPERATIONS.md#capacity-and-spending-gates) for admission.
+
+This earlier projection used 37 full days, ₹90/USD, the 74/6 Granite observation, and the individual Groq observations above. It applied 10% extra attempts at the same average usage to all four features. This is planning arithmetic. Short test samples, unrelated account traffic, daily variation, unknown usage, tax and FX can change actual spend.
 
 | Feature            | Daily requests | 37 days before retries | Input / output USD before allowances | USD with retries after assumed allowances |
 | ------------------ | -------------: | ---------------------: | -----------------------------------: | ----------------------------------------: |
@@ -87,11 +89,60 @@ The owner process takes a database session lock to exclude a concurrent run. Two
 
 A passing run requires 120 validated lines, matching ledger totals, and no duplicate publications. Fifty sockets remain live throughout the 120 deliveries. Ten then reconnect to the other hub using a deliberately older saved cursor to check six-item replay. The driver compares scoring facts with PostgreSQL and checks mutable commentary separately. The report separates provider latency, commit acknowledgement to worker completion and commit to client line delivery. It measures live score latency from just before COMMIT and samples unresolved queue depth and age every half second. Review examples for factual accuracy, naturalness and whether the editorial choices are useful. Five minutes cannot establish month-long capacity or billing.
 
+### Owner-run Granite endurance
+
+The owner ran `ops/granite-endurance.ps1` in real mode with `@cf/ibm-granite/granite-4.0-h-micro` and supplied the following results. The driver reported verification success. Codex did not repeat the real evaluation. Delivery and reconnect timings cover local clients and hubs with a remote model.
+
+All 120 planned deliveries committed. There were 120 real requests, zero mock hits, 120 successful outcomes, 8,963 input tokens, 720 output tokens and zero unknown usage. The ledger matched. The 37 skipped local claims did not add provider requests. Peak rolling rate was 25 RPM, with zero rate limits or failed attempts.
+
+There were 120 validated lines and 120 publications. No commentary was missing. There were no duplicate publications, duplicate client lines or mismatched client lines. The sampled queue peaked at two and finished empty. The selections yielded 72 distinct lines, three adjacent repeats and zero rejections. These counts do not measure naturalness or independent cricket accuracy.
+
+| Owner measurement (ms)                      |   Median |      p95 |      p99 |      Max |
+| ------------------------------------------- | -------: | -------: | -------: | -------: |
+| Provider                                    |      805 |    2,012 |    2,632 |    3,439 |
+| Commit acknowledgement to client commentary | 1,451.37 | 2,680.51 | 3,466.16 | 4,014.14 |
+| Live delivery from before COMMIT            |    11.55 |    18.62 |    27.63 |    39.23 |
+
+Fifty clients received 6,000/6,000 live scores. Missing, duplicate, invalid, out-of-order and at-least-one-second receipts were all zero. The maximum persisted interval was 2,521 ms. Ten clients recovered 60 deliveries in at most 46.32 ms using older cursors. Writer and socket errors were both zero. Commentary sometimes arrived after the next ball. Score delivery has a separate latency requirement.
+
+| Owner dashboard reading | Neurons | Input tokens | Output tokens |
+| ----------------------- | ------: | -----------: | ------------: |
+| Before                  |    1.75 |          740 |            60 |
+| After                   |   22.99 |  about 9,780 |           780 |
+| Change                  |   21.24 |  about 9,040 |           720 |
+
+The application estimated 21.134706 neurons. The dashboard increased by 0.105294 more, about 0.50% above the estimate. The cause is unknown. Use the higher **21.24 / 120 = 0.177 neurons per attempt**. At 2,500 ms per delivery, 34,560 attempts use 6,117.12 neurons per day. With 10% additional attempts, 38,016 use 6,728.832 and leave 3,271.168 of 10,000 before any other account traffic. This assumes the same mix of prompts and replies. Five minutes cannot establish full-game usage, production performance or sustained availability.
+
+### Sizing a full game
+
+Run `npm.cmd run build:shared` then `node --import tsx tests/ai/granite-sizing.ts`. The offline fixture passes scored games from seeds 1–100 to the actual compact request encoder with sending disabled. Each reservation counts UTF-8 body bytes plus 256 and the 16-token completion ceiling. These are admission units. They cannot measure billed token counts.
+
+| Sample                 | Deliveries | Mean units | Max units |
+| ---------------------- | ---------: | ---------: | --------: |
+| Opening sample         |        120 |     710.34 |       772 |
+| First innings          |     12,270 |     715.86 |       788 |
+| Chase                  |     11,479 |     756.74 |       788 |
+| All                    |     23,749 |     735.62 |       788 |
+| Free hits              |        234 |     761.73 |       782 |
+| Game-ending deliveries |        100 |     772.27 |       788 |
+
+Overlapping categories include 705 wides, 230 no-balls, 105 byes, 254 leg byes and 101 run-outs. Their respective maxima were 711, 730, 713, 716 and 720. The sample peak fits the 1,200-unit evaluation guard. Production uses rolling limits. Longer chases and unusual game endings warrant monitoring across full games. At this sample's mean game length, the simulator would produce about 291 recaps/day. The planning assumption of 290 is not an upper bound.
+
+At 38,016 attempts, charging 788 throughout would need 29,956,608 units and exceed the 14 million daily cap. Known usage replaces the estimate. The new PostgreSQL capacity test seeds 38,014 completed calls at 75 input and six output tokens and the 788-unit initial reservation. A seven-cent ceiling denies the next call. Ten cents admits two outstanding calls, retaining 1,576 unknown units in addition to 3,079,134 settled tokens. This tests the ledger, without real traffic. Even below the token cap, lost usage priced at the output rate can stop work early. At 788 unknown units each, ten cents allows just 1,133 such calls with no other usage.
+
+For sensitivity only, scaling the published neuron formula by the observed ratio `21.24 / 21.134706` gives about 8,220 neurons/day at 100 input and six output tokens, 9,398 at 120 and six, and 10,174 at 120 and eight. This assumes 38,016 attempts and a constant discrepancy, which is unverified. The unadjusted free allowance is also exceeded in the last case. Track actual usage and [spending gates](OPERATIONS.md#capacity-and-spending-gates) independently.
+
 ### Local route and fault checks
 
-The mock production overlay recorded exactly the four expected feature/provider/model combinations among successful requests. The first 124 deliveries remained outside the live commentary activation boundary. The summary completed and 11 new lines were ready at the sample. Five successive messages across both hubs succeeded, the sixth returned 429, abuse returned 422 and both Ask requests returned answers. With the fixture provider stopped, chat returned 503 and persisted no new message. Four persisted intervals were 2,498 / 2,498 / 2,501 / 2,499 ms. The first affected ball recovered after the provider returned. Stopping both generation workers preserved scoring.
+The private release candidate `d2815ed3897bf4902c65f4adfe9e94be05d137af` passed hosted Actions run 51948404724. A Git tar export with `tar.umask=0022` contained 229 tracked files and 1,884,160 bytes. SHA-256 was `4134d6bcac82e0750c6409c08b1f8149e7a0a465bc94fe7d268980c639f5b82c`. The embedded revision, every file name, mode and Git blob ID matched. The release includes eight SQL migrations through 0007. Later local report decoding and test changes are outside this archive.
 
-The base overlay passed Caddy validation and three one-hop 308 checks using loopback, a private CA and the names `localhost` and `www.localhost`. The path and repeated, percent-encoded query parameters survived. The resolved public overlay published only Caddy 80 and 443. Local TLS checks establish routing and certificate trust under this CA. Public issuance, real DNS, inbound access and deployed latency remain unverified.
+On 26 December 2026, `node tests/production/ai.mjs` ran from the extracted archive on Docker Desktop with an internal mock provider. It verified all four routes, two hubs, a five-message burst, moderation, grounded questions and a completed recap. The initial 124 deliveries stayed outside commentary activation. Seven later lines were ready at the sample. During the mock outage, chat failed closed and persisted intervals were 2,501 / 2,496 / 2,500 ms. The affected line recovered and scoring continued after the workers stopped. This rehearsal measured local behavior only.
+
+Local validation also resolved the base public definition and its AI overlay with dummy settings, without starting public services. Both used the pinned image tags and only Caddy published ports. The selected routes, secret mounts and inference network membership matched the limits and profile. In the isolated test database a read-only check after repeated migration found eight distinct migration hashes, the expected 0007 digest, one enabled `count_usage` trigger and UTF-8 server and client encodings. No production database was migrated.
+
+In an earlier rehearsal the mock production overlay recorded exactly the four expected feature/provider/model combinations among successful requests. The first 124 deliveries remained outside the live commentary activation boundary. The summary completed and 11 new lines were ready at the sample. Five successive messages across both hubs succeeded, the sixth returned 429, abuse returned 422 and both Ask requests returned answers. With the fixture provider stopped, chat returned 503 and persisted no new message. Four persisted intervals were 2,498 / 2,498 / 2,501 / 2,499 ms. The first affected ball recovered after the provider returned. Stopping both generation workers preserved scoring.
+
+The base overlay passed Caddy validation and three one-hop 308 checks using loopback, a private CA and the names `localhost` and `www.localhost`. The path and repeated, percent-encoded query parameters survived. The resolved public overlay published only Caddy 80 and 443. Local TLS checks establish routing and certificate trust under this CA. For DNS findings see [host inspection](OPERATIONS.md#read-only-host-inspection-on-26-december-2026). Public issuance, inbound access and deployed latency remain unverified.
 
 With AI disabled the proxy probe observed 25 clients on each hub. All 2,500 live deliveries arrived, with zero missing, duplicate, inverted, mismatched or over-budget receipts. Generation-to-client p50/p95/p99/max was 28/43/49/56 ms, with a maximum persisted interval of 2,513 ms. Ten rejoins replayed 60 deliveries and caught up in at most 167.15 ms. The other 340 live receipts during recovery also matched. Mobile Edge rejoined after one hub stopped. Redis recovered a two-item backlog in 1,859 ms. With one simulator stopped, intervals were 2,620/2,505/2,501 ms. Deliberately stopping both left a 16,447 ms gap. A full restart also missed a deadline by 30,165 ms. A separate restored database resumed from 97 through 99. Schedule downtime around full stops.
 
@@ -265,7 +316,7 @@ The runner calls Granite first and then Groq 20B. It uses the same ten deliverie
 
 ## Continuous AI cost scenarios
 
-These historical sensitivity cases use the earlier single-call observations. Use the [selected forecast](#selected-operating-forecast) above for current planning.
+These historical sensitivity cases use the earlier single-call observations. Use the [owner endurance result](#owner-run-granite-endurance) and [production capacity review](OPERATIONS.md#capacity-and-spending-gates) above for current planning.
 
 Estimate for **26 December 2026 through 31 January 2027**, inclusive. This models 37 full days at 2.5 seconds per delivery, 35,245 calls/day, 1,304,065 calls in total. Use ₹90/USD as an exchange-rate assumption, excluding taxes, FX fees, hosting, storage and DNS. The main estimate uses the owner-observed Groq tokens on all routes as a sensitivity case. Other tokenizers, reasoning tokens, invalid generations, traffic spikes and outages can change the bill.
 
