@@ -48,12 +48,22 @@ try {
         if ($account -cnotmatch '^[0-9a-f]{32}$') { throw 'Invalid account ID.' }
         $token = Read-Host 'Workers AI token' -AsSecureString
         $payload = @{account=$account;token=[Net.NetworkCredential]::new('', $token).Password} | ConvertTo-Json -Compress
-        # No credentials on the command line, in environment variables, in files or in workers.
-        $result = $payload | node @entry --owner-granite-120 2>$null
-    } else {
-        $result = node @entry --mock 2>$null
     }
-    $code = $LASTEXITCODE
+    # PowerShell decodes native stdout before ConvertFrom-Json. Node writes UTF-8
+    # even when the inherited Windows console code page is OEM.
+    $previousEncoding = [Console]::OutputEncoding
+    try {
+        [Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)
+        if ($ApproveGranite120) {
+            # No credentials on the command line, in environment variables, in files or in workers.
+            $result = $payload | node @entry --owner-granite-120 2>$null
+        } else {
+            $result = node @entry --mock 2>$null
+        }
+        $code = $LASTEXITCODE
+    } finally {
+        [Console]::OutputEncoding = $previousEncoding
+    }
     $report = @($result | Where-Object { $_.StartsWith('GraniteReport ') })
     if ($report.Count -ne 1) { throw 'No completed report. Check the local fixtures and usage before retrying.' }
     $report[0].Substring(14) | ConvertFrom-Json | ConvertTo-Json -Depth 10

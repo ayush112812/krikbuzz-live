@@ -18,6 +18,51 @@ async function sequence(page: Page, end: number, size = Math.min(end, 24)) {
   ).toEqual(Array.from({ length: size }, (_, index) => end - index))
 }
 
+for (const reconnect of [false, true]) {
+  test(`keeps the UTF-8 line on its original ball during ${reconnect ? 'replay' : 'live play'}`, async ({
+    page,
+    play,
+    context,
+  }) => {
+    const line = 'One more for Rao \u2014 Das takes strike.'
+    const sockets = watchSockets(page)
+    const frames: unknown[] = []
+    page.on('websocket', (socket) => {
+      if (new URL(socket.url()).pathname !== '/ws') return
+      socket.on('framereceived', ({ payload }) => frames.push(JSON.parse(payload.toString())))
+    })
+    await page.goto('/')
+    await expect(status(page)).toHaveText('Waiting')
+    if (reconnect) {
+      await context.setOffline(true)
+      await expect(status(page)).toHaveText('Offline')
+      await expect.poll(sockets.active).toBe(0)
+    }
+    await play(2)
+    if (!reconnect) await sequence(page, 2)
+    await play(1, 'commentary')
+    if (reconnect) await context.setOffline(false)
+    await expect(status(page)).toHaveText('Live')
+    await sequence(page, 2)
+    await expect(feed(page).nth(1)).toContainText(line)
+    await expect(feed(page).first()).toContainText('Commentary pending')
+    expect(sockets.events).toEqual([1, 2])
+    expect(frames).toContainEqual(
+      expect.objectContaining({
+        type: reconnect ? 'ball' : 'commentary',
+        matchId: 'demo',
+        seq: 1,
+        commentary: line,
+      }),
+    )
+    const response = await page.request.get('/api/matches/demo/balls?since=0')
+    expect((await response.json()).balls).toMatchObject([
+      { seq: 1, commentary: line },
+      { seq: 2, commentary: null },
+    ])
+  })
+}
+
 test('updates a paused row in place and repairs a missed line on reconnect', async ({
   page,
   play,

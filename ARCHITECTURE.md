@@ -223,6 +223,8 @@ The preferred worker sends the same compact prompt used in the owner comparison.
 
 This is constrained model selection. The text of the options is deterministic. A reviewer requiring the model to author new prose may consider selection insufficient. Changing the prompt to request free composition would invalidate the measured comparison, expand the validation surface and require new authorized cost and quality evidence. Keep pending, invalid and failed generations visible.
 
+For example, a recorded single off Khan can move Das onto strike. The compact request offers two to four complete lines, keyed from A, and the model returns a choice such as `{"pick":"C"}`. Six completion tokens was the observed mean for that JSON decision. The configured limit is 16. The worker validates the single key against the choices captured at claim time. The em dash and player names come from the original candidate, never from a later score. Even if another delivery commits first, only the matching claim and sequence can accept the selected line. Redis, HTTP, WebSocket replay and the feed use that same text.
+
 ## Innings summaries
 
 The writer commits the final delivery, completed card and unique job for the match, game and innings together. Migration 0006 adds the lease owner, attempt count, next eligibility and unique indexes on final sequence and terminal position within a match. The delivery writer does no new network work. In continuous mode the worker prioritizes recent innings, then uses the recovery budget for older eligible work after the persisted summary cursor. It pauses historical claims during live commentary lag.

@@ -3,6 +3,7 @@ import { drizzle } from 'drizzle-orm/node-postgres'
 import { setTimeout as delay } from 'node:timers/promises'
 import { claim, complete, runOne, runWorker, workerSettings } from '../../server/src/commentary.js'
 import { commentaryPrompt } from '../../server/src/commentary-prompt.js'
+import { cloudflare } from '../../server/src/cloudflare.js'
 import { readBallBatch } from '../../server/src/replay.js'
 import { invoke, ProviderError, type Provider } from '../../server/src/inference.js'
 import { recentBalls } from '../../server/src/cache.js'
@@ -28,6 +29,43 @@ async function take(at: Date) {
   return job
 }
 const at = (offset = 0) => new Date(Date.now() + 10000 + offset)
+it('preserves the selected UTF-8 text when the next ball beats Granite and a fan rejoins', async () => {
+  const line = 'A single off Khan \u2014 Das takes strike.'
+  const hub = await c.worker('A')
+  const [live] = await c.connect(hub.origin, 0)
+  await c.tick()
+  await received(c.fans, 1)
+  const provider = cloudflare('a'.repeat(32), 'fixture', async (_, init) => {
+    const request = JSON.parse(String(init?.body))
+    expect(JSON.parse(request.messages[1].content).C).toBe(line)
+    // Hold the reply until the next delivery has reached this socket.
+    await c.tick()
+    await received(c.fans, 2)
+    return Response.json({
+      choices: [{ finish_reason: 'stop', message: { content: '{"pick":"C"}' } }],
+      usage: { prompt_tokens: 80, completion_tokens: 6 },
+    })
+  })
+  const settings = workerSettings(provider, { COMMENTARY_MAX_TOKENS: '16' })
+  expect(await runOne(c.db, settings, signal)).toMatchObject({ kind: 'ready', seq: 1 })
+  const saved = await c.pool.query(
+    "select convert_to(commentary,'UTF8') as bytes from balls where match_id='demo' and seq=1",
+  )
+  expect(saved.rows[0].bytes).toEqual(Buffer.from(line))
+  await eventually(async () => live!.commentary.length === 1)
+  expect(live!.commentary).toMatchObject([{ matchId: 'demo', seq: 1, commentary: line }])
+  expect(live!.cursor).toBe(2)
+  await live!.disconnect()
+  const history = await fetch(hub.origin + '/api/matches/demo/balls?since=0')
+  const { balls } = await history.json()
+  expect(balls).toMatchObject([
+    { seq: 1, commentary: line },
+    { seq: 2, commentary: null },
+  ])
+  const [rejoined] = await c.connect(hub.origin, 0, 1, 2)
+  expect(rejoined!.receipts.map((r) => r.ball)).toEqual(balls)
+}, 20000)
+
 it('fences crashed owners across pools and publishes one terminal result for one delivery', async () => {
   await c.tick()
   const pool = c.connectPool()

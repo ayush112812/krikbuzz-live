@@ -544,6 +544,16 @@ The first browser run passed 39 of 40 cases. The held-history test waited for a 
 
 ## Commentary verification
 
+### Windows report encoding and late delivery
+
+On Windows with Node 24.24.0 and PowerShell 7.7, capturing the native UTF-8 bytes `E2 80 94` under code page 437 produced U+0393, U+00C7 and U+00F6 before JSON parsing. Under UTF-8 the same Node output yielded U+2014. The wrapper now explicitly decodes Node stdout as UTF-8 and restores the previous encoding in a finally block. The demonstrated defect was in PowerShell capture. The original terminal settings and original database are unknown.
+
+Run `& .\tests\ai\granite-encoding.ps1` in a fresh PowerShell 7 session with Docker Desktop. The full mock run under code page 437 passed with 120 fixture calls, zero real calls, the expected em dash and the original encoding restored. No Unicode replacement was applied to application text.
+
+The isolated commentary integration test withheld Granite's mocked C selection until delivery 2 reached the fan. The recorded text for delivery 1, “A single off Khan — Das takes strike.”, matched the UTF-8 bytes read from PostgreSQL, the live frame, HTTP history and socket replay. Delivery 2 stayed pending and the cursor held at 2. Three Edge checks passed via `npm.cmd run test:e2e -- tests/e2e/live.spec.ts -g "UTF-8|paused row"`. They used a second deterministic line to check rendered text, live updates, replay and missed-line repair while paused.
+
+### Coverage
+
 Run the unit, integration and browser commands above without keys. The tests cover real PostgreSQL locking and commit order, expired and cancelled work, a stale completion, shared limits, a scored prediction, the end of an innings and game, late cache writes, paused feed updates and reconnect. The Redis restart test includes a second outage during an enrichment. Fake completions are test data only.
 
 Run the following separately with the isolated services available. Each run uses the same 217-ball prefill, 50 live balls and two groups of 25 clients as the direct distributed test. The harness delays the first claim on each new sequence by one second to preserve the entire original delivery latency assertion. It uses a separate database pool, enlarged fixture-only limits and overlapping one-sequence jobs. Slow calls span the next commit. Checks compare the complete initial pending ball, the terminal database state and each individual socket enrichment. Failed calls are first attempts only. Retry timing and exhaustion have separate integration coverage.
