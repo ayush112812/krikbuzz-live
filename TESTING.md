@@ -1,5 +1,54 @@
 # Verification
 
+## Groq incident and local repair
+
+**Production evidence, 26 December 2026.** The [launch](#public-launch) ran the previous release. The owner later matched these Groq dashboard counts to the five 20B recap attempts. Times are UTC. No provider payload, identifier or user text was retained for debugging.
+
+| Time         | HTTP | Input | Output | Stored outcome |
+| ------------ | ---: | ----: | -----: | -------------- |
+| 17:26:03     |  200 |   370 |    132 | invalid        |
+| 17:26:18     |  200 |   370 |    265 | invalid        |
+| 17:27:04     |  200 |   370 |    282 | invalid        |
+| 17:31:20     |  200 |   377 |    131 | invalid        |
+| 17:31:35.821 |  400 |   377 |    384 | configuration  |
+
+The fifth request took 587.104 ms at the provider. Groq reported `json_validate_failed` with type `invalid_request_error`. The old adapter discarded the body, so HTTP 400 became an infinite model stop. The next chat review could not reserve capacity and returned 503. The ledger retains the unknown charge even though the owner later obtained counts. The four earlier responses have no stage-specific evidence. Locally, removing only the final period rejected an otherwise supported old paragraph. This demonstrates fragility without attributing a particular rejection to punctuation.
+
+The fifth output exactly matched the [completion ceiling](https://console.groq.com/docs/api-reference). [Reasoning effort](https://console.groq.com/docs/reasoning) was low. Reasoning and the long visible response could have competed for space. No breakdown, finish reason or failed text establishes truncation. [Strict structured output](https://console.groq.com/docs/structured-outputs) constrains the format. It cannot make application-level prose comparison reliable. Keep 384 for now. Raising it to 512 would reserve 128 more units per attempt or 40,832 extra units over 319 calls. That adds up to $0.01470 of unknown-usage exposure without demonstrating a benefit.
+
+A later read-only production check at 18:18:50 UTC found both the 20B stop and a separate 120B Ask configuration stop since 17:58:50. Its cause remains unverified. All ten services were healthy at sequence 1,389. There were two failed and nine untouched pending recaps. Granite had 1,388 ready lines, one new pending ball and 12 timeout charges. Every delivery was published, with persisted gaps of 2,492–2,508 ms. The application ledger and aggregate bins agreed on 1,414 requests. No production repair or new provider probes were performed during this investigation.
+
+**Local checks.** The mock repeats the five HTTP statuses and token counts across two innings. It deliberately models invalid selections on the first four requests and returned usage on the fifth. Separate tests cover missing usage. A healthy moderation response, invalid moderation response and successful recap follow. Other cases cover transport errors, bounded bodies, privacy, permanent and temporary stops across fresh pools, stale claims, admission limits and one-time correction.
+
+The independent delivery scorebook in `tests/ai/verify-recaps.ts` checks 500 seeded full games plus seven scripted edge cases, 1,014 innings in all. The 507 chases include 270 wins, 228 defences and nine ties. Each of 38,718 offered orderings was rendered with rotating phase and lead choices. Checked every rendered claim, distinct highlight, range and public event shape. The mean serialized Groq body was 1,426 bytes, peak reservation 2,178 units and longest compact selection 54 UTF-8 bytes. Those sizes exclude actual model reasoning. The test does not estimate real provider acceptance.
+
+The [labelled moderation set](tests/moderation/evaluation.ts) has 10 safe cases and 12 abusive ones. With an always-allow stub the supplementary check caught eight abusive examples, missed four contextual cases and vetoed zero safe examples. A label-returning stub verifies decision handling only. Quotations can be overblocked and unseen slang or harassment can evade patterns. For a separately approved real evaluation compare raw and final decisions independently by case index. Require correct final classifications, check safe and abusive chat status codes and verify rejected messages are absent from storage and both hubs. The opt-in local `smoke:moderation -- --evaluation` mode uses the metered path and makes up to 22 real calls. Keep it out of CI.
+
+**Windows regression results.** Used Node 24, Edge, loopback PostgreSQL and Redis with disk-backed Docker storage, one suite at a time. Lint, formatting, type checking and build passed. Unit and contract tests passed 332/332, AI 258/258, recap 38/38, browser 54/54 and observer 3/3. Integration passed 158/158. These selections overlap. The cricket check completed 240,136 deliveries in 1,000 games.
+
+Two API processes each served 25 uninterrupted clients for sequences 218–267, including a game change. Each row shows milliseconds. Direct live latency uses the start of the commit bracket as a conservative bound. Replay is counted separately.
+
+| Local check                        |   Min | Median |    p95 |    p99 |    Max |
+| ---------------------------------- | ----: | -----: | -----: | -----: | -----: |
+| Combined live, 2,500/2,500         |  7.52 |  13.44 |  27.72 | 120.31 | 122.00 |
+| Combined stored intervals          | 2,472 |  2,498 |  2,517 |  2,526 |  2,526 |
+| Distributed live, 2,500/2,500      |  7.02 |  11.15 |  20.82 |  24.16 |  25.85 |
+| Distributed stored intervals       | 2,480 |  2,501 |  2,511 |  2,517 |  2,517 |
+| Cross-hub recovery live            |  6.31 |  10.14 |  25.34 |  44.26 |  45.45 |
+| Local HTTPS/WSS live, 2,500/2,500  |    17 |     29 |    134 |    200 |    203 |
+| Local HTTPS/WSS stored intervals   | 2,489 |  2,500 |  2,505 |  2,511 |  2,511 |
+| Local HTTPS/WSS reconnect catch-up | 87.14 |  98.99 | 163.22 | 163.22 | 163.22 |
+
+For `npm.cmd run test:combined -- --ask=normal --summary=incident` two recap generation failures preceded success on all 50 sockets. The next job received a real ledger cooldown from a mock 429. Ask passed 9/9. Of 294 chat reviews, nine blocked, four timed out and four returned invalid decisions. Those four fixtures, in rounds 10, 20, 30 and 40, reduce the expected accepted count from 281 to 277. Seven slow reviews succeeded. All 13,850 expected message copies arrived. Two additional guests each replayed 249–250 from cursor 248 and received 96/96 live frames combined, maximum 122.06 ms. Both workloads had zero missing, duplicate, invalid, out-of-order or one-second live frames. The synthetic workloads use distinct provider scopes. Integration tests separately exercise same-provider limits.
+
+The combined writer had no pool waiters. Each API peaked at 22 queued acquisitions, maximum wait 246.13 ms across hubs, without a PostgreSQL timeout. Failover delivered 2,164/2,164 including 135 replays. The Redis outage check delivered 30/30 and the backlog drained. With 35,245 and 246,715 ledger entries the 60-admission bursts peaked at 467.89 and 368.32 ms respectively, eight busy connections and two waiting. Usage queries took 4.129 and 4.480 ms in the measured plans.
+
+Both isolated production rehearsals passed. Ten WSS reconnects replayed 60/60 with another 340 live deliveries (maximum 346 ms). Losing one simulator with a warm peer kept intervals within 2,624 ms. Deliberately stopping both caused a 32,214 ms gap, and a full restart yielded a separate 36,524 ms late sample. A separate restored database advanced from 103 to 105. The mock AI overlay verified activation, metering across all four routes, a one-time corrected recap, repeat refusal, the five-message window, fail-closed chat and recovery. During provider downtime its four stored intervals were 2,496, 2,487, 2,499 and 2,502 ms.
+
+**Failures retained.** The first overlapping run had stored gaps of 4,272 and 3,094 ms and one Ask 503. A serial run exposed the incorrect 281-message expectation. Another failed an aggregate guest assertion with a 1,565 ms database attempt at sequence 226. Lock read took 2.03 ms and computation 0.05 ms. The stored timestamp was only 9 ms late, but acknowledgements were 4,016 ms apart. The original aggregate cannot establish a lost frame or the precise source of delay. The harness now records every attempt, per-client sequence, replay boundary and timing before the other workload assertions. It reads the worker's persisted backoff once instead of polling at 40 queries per second. Subsequent combined runs peaked at 131.18, 298.91 and 122.00 ms live. Sequence 226 took 284.54 ms including a 240.15 ms commit bracket in the second, then 29.12 ms in the last. The final run's slowest database attempt took 127.95 ms. The previous distributed run peaked at 227.11 ms live and 2,713 ms between stored deliveries.
+
+An early type check caught a newer runtime API in a helper. One AI run overlapped an edit to the shared reader. Later runs hit fixture timeouts and a cooldown assertion that included observation delay. The test now checks both stored deadlines against settlement and requires one rate record. Two browser runs timed out dropping different temporary schemas. Another received chat 503 alongside a Redis command warning. Local PostgreSQL also showed a WAL sync wait. Test setup now applies the same migration statements atomically like the real migrator. A full integration run after Docker rehearsals timed out starting two hubs. Both then tried to send on closed IPC. Reproduced the late send with a held loopback Redis handshake. The late test hub now shuts down cleanly and the parent still reports its original timeout. The subsequent full run from idle fixtures passed. No deadline or latency limit changed. Disk pressure is plausible. No measurement proves a common cause. Earlier mocked provider downtime included 3,473, 3,513 and 3,587 ms scoring gaps. A separate run measured 2,496–2,502 ms. Keep these failures distinct from tests that deliberately stop both writers. Require fresh public verification after any authorized rollout.
+
 ## Public launch
 
 On 26 December 2026 UTC the deployed release was `d2815ed3897bf4902c65f4adfe9e94be05d137af`. The external observer ran from Windows with Node 24.24.0 over trusted public HTTPS and WSS. The observer code and offline tests are in `3b492e9`. The release and server images did not change. The observer joined before play. The first delivery was created at 17:21:00.682 UTC. The first game ended at 17:31:15.683. The primary measurement included sequence 251. Usage and recovery below use the later fixed checkpoint at 288.

@@ -6,7 +6,7 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 Open the [live match](https://krikbuzz.in) or check [API health](https://krikbuzz.in/api/health). Guests can follow the simulated T20 scorecard, ball-by-ball feed, leaderboard and chat history. Guests can also use Ask the Match. Sign up as a fan to predict the next over. The full delivery history is available over HTTP.
 
-**Launch limitation.** Both first-game recaps failed. A Groq 20B configuration error triggered a persistent model cooldown that also prevents new chat messages. The last send returned 503 without being stored. Granite commentary, Groq 120B questions, scoring and replay continued. See [public verification](TESTING.md#public-launch) for coverage and limits. An already open page can reconnect. Offline reload is still pending.
+**Launch limitation.** Both first-game recaps failed. The deployed adapter classified a Groq 20B structured generation error as a configuration fault. Its persistent cooldown also stopped chat. The last send returned 503 without being stored. Questions worked at launch, then a separate Groq 120B stop appeared. Its cause remains unknown. Scoring, replay and Granite commentary were still running at the last check. The [local repairs](TESTING.md#groq-incident-and-local-repair) await deployment and real verification. See [public verification](TESTING.md#public-launch) for coverage and limits. An already open page can reconnect. Offline reload is still pending.
 
 ## Run locally
 
@@ -112,11 +112,11 @@ Run `npm.cmd run commentary -- --status` after migration to see queue counts and
 
 ## Innings recaps
 
-Open **Scorecard** to read **Innings recaps**, or expand the same section on **Live**. Each completed innings retains its score and final delivery number. When generation succeeds, the recap includes a narrative and exactly three highlights with delivery references. Pending, delayed and unavailable labels indicate incomplete AI work. Earlier games remain accessible after rollover.
+Open **Scorecard** to read **Innings recaps**, or expand the same section on **Live**. Each completed innings retains its score and final delivery number. The model chooses the narrative focus and orders three distinct highlights. The server renders each claim from checked cricket facts with delivery references. Pending, delayed and unavailable labels indicate incomplete AI work. Earlier games remain accessible after rollover.
 
 `GET /api/matches/demo/summaries` returns up to eight innings, newest first. Pass `?before=<finalSeq>` for the previous page. A distinct `innings_summary` WebSocket event carries a completed or failed job. Refresh the page of recaps on reconnect. No read triggers inference.
 
-Apply migrations through 0007. Generation stays off by default. See [worker controls](OPERATIONS.md#innings-recap-worker) and [controlled evaluations](TESTING.md#ai-evaluation).
+Apply migrations through 0008. Generation stays off by default. See [worker controls](OPERATIONS.md#innings-recap-worker) and [controlled evaluations](TESTING.md#ai-evaluation).
 
 ## Shared inference limits
 
@@ -129,6 +129,8 @@ The development profile stays restrictive. The continuous profile uses provider,
 The owner completed a [paired comparison](TESTING.md#owner-comparison-and-selected-routes) and [120-delivery Granite run](TESTING.md#owner-run-granite-endurance). The [opt-in profile](ops/ai-profile.example) uses Granite to select a delivery-specific line from verified choices, Groq 120B for questions and Groq 20B for moderation and innings recaps. The Groq free limits fall short of the [planned workload](OPERATIONS.md#capacity-and-spending-gates). Production inference stays off by default. Only mock runs belong in routine verification.
 
 ## AI usage
+
+Codex reproduced a [shared-model incident](TESTING.md#groq-incident-and-local-repair), narrowed Groq error handling, added a second check for explicit personal abuse, and implemented compact editorial choices and one-time recap recovery. The local checks use synthetic responses. Production chat, recaps and a later Ask stop still need separate recovery and verification.
 
 Codex implemented the external read-only observer and helped activate and verify the deployed release. A clock check found over six seconds of skew between the client and host. The observer brackets host time for each receipt and keeps replay out of live latency. Public checks also exposed two failed recaps and inconsistent moderation of fictional insults. The deployed validation rules and model routes were left intact.
 
