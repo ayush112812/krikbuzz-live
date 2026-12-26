@@ -1,3 +1,4 @@
+import { cloudflare } from '../../server/src/cloudflare.js'
 import { expect, it, vi } from 'vitest'
 import { groqProvider, moderationPrompt } from '../../server/src/groq.js'
 import { invoke, logCall, prepare } from '../../server/src/inference.js'
@@ -34,6 +35,22 @@ it('only exempts verified generation errors and emits fixed labels even on corru
     [new Response('secret json_validate_failed', { status: 400 }), 'configuration', 'bad_request'],
     [new Response('secret'.repeat(3000), { status: 400 }), 'configuration', 'bad_request'],
     [Response.json({ model: 'secret', usage }), 'configuration', 'model_mismatch', 384],
+    [
+      Response.json({ model: 'other', usage: {}, error: code }, { status: 400 }),
+      'configuration',
+      'model_mismatch',
+    ],
+    [
+      Response.json({ model: 20, usage, error: code }, { status: 400 }),
+      'configuration',
+      'bad_request',
+      384,
+    ],
+    [
+      Response.json({ model, usage: {}, error: code }, { status: 400 }),
+      'invalid',
+      'json_validation',
+    ],
     [Response.json(choice('secret', 'length')), 'invalid', 'length', 384],
     [Response.json(choice('secret', 'stop', 'secret')), 'invalid', 'refusal', 384],
     [Response.json(choice('secret', 'partial')), 'invalid', 'incomplete', 384],
@@ -95,4 +112,20 @@ it('keeps the provider delay when an incomplete stream times out or is cancelled
     setTimeout(() => controller.abort(new DOMException('secret', name)), 5)
     expect(await pending).toMatchObject({ waitMs: 65000, metrics: { outcome } })
   }
+})
+it('does not interpret a Groq 400 code on the separate Granite transport', async () => {
+  const adapter = cloudflare('a'.repeat(32), 'fixture', async () =>
+    Response.json({ error: code }, { status: 400 }),
+  )
+  const call = adapter.prepare({
+    feature: 'commentary',
+    field: 'pick',
+    data: '{}',
+    maxTokens: 16,
+    system: 'fixture',
+  })
+  await expect(call.send(new AbortController().signal)).rejects.toMatchObject({
+    kind: 'configuration',
+    permanent: true,
+  })
 })

@@ -172,9 +172,15 @@ it('respects a provider cooldown without retrying subsequent balls', async () =>
     kind: 'pending',
   })
   expect(await runOne(c.db, opts, signal)).toEqual({ kind: 'limited', denied: 'cooldown' })
+  // Compare stored deadlines. A slow round trip to observe the denial must
+  // neither shorten nor consume part of the interval under test.
   const result = await c.pool.query(
-    "select commentary_next_retry_at>now()+interval '119 seconds' as deferred from balls where seq=2",
+    `select cooldown > finished_at + interval '119 seconds'
+       and commentary_next_retry_at >= finished_at + interval '120 seconds'
+       and commentary_next_retry_at >= cooldown as deferred
+     from balls cross join ai_requests where seq=2 and outcome='rate'`,
   )
+  expect(result.rowCount).toBe(1)
   expect(result.rows[0].deferred).toBe(true)
 })
 it('releases the only connection before the request and cancels cleanly on shutdown', async () => {

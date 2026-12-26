@@ -371,3 +371,71 @@ it.each(['rate', 'credentials', 'invalid', 'server'] as const)(
     }
   },
 )
+it.each([true, false])(
+  'distinguishes verified 120B generation errors from an unknown 400 (verified %s)',
+  async (verified) => {
+    const requests: {
+      model: string
+      reasoning_effort: string
+      max_completion_tokens: number
+      response_format: { json_schema: { name: string; strict: boolean } }
+    }[] = []
+    const provider = groqProvider('fixture', model, async (_, init) => {
+      requests.push(JSON.parse(String(init?.body)))
+      if (requests.length === 1)
+        return Response.json(
+          {
+            error: {
+              type: 'invalid_request_error',
+              code: verified ? 'json_validate_failed' : 'unknown',
+              message: 'private',
+            },
+          },
+          { status: 400 },
+        )
+      return Response.json({
+        model,
+        choices: [{ finish_reason: 'stop', message: { content: JSON.stringify(latest) } }],
+        usage: { prompt_tokens: 701, completion_tokens: 84 },
+      })
+    })
+    const { ask, c, close } = await setup(
+      askSettings(provider, { AI_PROFILE: 'continuous', AI_GROQ_DAILY_CENTS: '15' }),
+    )
+    try {
+      await c.tick(2)
+      const first = await ask(last)
+      expect(first.statusCode).toBe(503)
+      expect(first.body).not.toContain('private')
+      expect(requests[0]).toMatchObject({
+        model,
+        reasoning_effort: 'low',
+        max_completion_tokens: 512,
+        response_format: { json_schema: { name: 'match_plan', strict: true } },
+      })
+      const next = await ask(last)
+      expect(next.statusCode).toBe(verified ? 200 : 503)
+      expect(requests).toHaveLength(verified ? 2 : 1)
+      if (verified) {
+        const answer = askResponse.parse(next.json())
+        expect(answer).toMatchObject({ status: 'answered', asOfSeq: 2, gameId: 1 })
+        expect(answer.evidence[0]?.samples[0]?.seq).toBe(2)
+        const ball = (await c.pool.query('select batter from balls where seq=2')).rows[0]
+        expect(answer.answer).toContain(ball.batter)
+      }
+      const ledger = await c.pool.query(
+        "select outcome,reserved,output_tokens,coalesce(cooldown='infinity',false) permanent from ai_requests where feature='ask' order by started_at",
+      )
+      expect(ledger.rowCount).toBe(requests.length)
+      expect(ledger.rows[0]).toMatchObject({
+        outcome: verified ? 'invalid' : 'configuration',
+        output_tokens: null,
+        permanent: !verified,
+      })
+      expect(ledger.rows[0].reserved).toBeGreaterThan(512)
+      if (verified) expect(ledger.rows[1].output_tokens).toBe(84)
+    } finally {
+      await close()
+    }
+  },
+)

@@ -399,3 +399,25 @@ it('sheds chat into a cursor hint before a slow socket can starve balls', async 
     await c.close()
   }
 }, 25000)
+it('vetoes a disguised personal attack after a model miss and keeps it out of both histories', async () => {
+  let calls = 0
+  const { send, match, close } = await setup(
+    moderation(async () => {
+      calls++
+      return { decision: 'allow' }
+    }),
+  )
+  try {
+    expect((await send({ text: 'The robot umpire is a worth.less 1d10t!' })).statusCode).toBe(422)
+    expect((await send({ text: 'The umpire got that decision wrong.' })).statusCode).toBe(201)
+    expect(calls).toBe(2)
+    expect((await readChat(match.db, 'demo')).messages.map((m) => m.text)).toEqual([
+      'The umpire got that decision wrong.',
+    ])
+    expect((await match.pool.query('select count(*)::int as n from chat_messages')).rows[0].n).toBe(
+      1,
+    )
+  } finally {
+    await close()
+  }
+})

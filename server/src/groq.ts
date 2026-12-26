@@ -16,8 +16,8 @@ import {
 import { matchTransaction } from './transaction.js'
 
 const tokens = z.int().nonnegative().max(1_000_000)
-const metadata = z.object({
-  model: z.string().optional(),
+const responseModel = z.object({ model: z.string().optional() })
+const countsSchema = z.object({
   usage: z.object({ prompt_tokens: tokens, completion_tokens: tokens }).optional(),
 })
 const completion = z.object({
@@ -106,7 +106,9 @@ const failedGeneration = z.object({
 export async function readResponse(response: Response, signal: AbortSignal, model: string) {
   const { status } = response
   const waitMs = cooldown(response)
-  if (!response.ok && status !== 400 && status !== 422) {
+  // Granite shares this envelope reader. Groq error codes have no authority
+  // to relax a different provider's configuration stop.
+  if (!response.ok && !(status === 400 && models.includes(model)) && status !== 422) {
     void response.body?.cancel().catch(() => {})
     if (status === 429) throw new ProviderError('rate', waitMs)
     if (status === 401 || status === 403) throw new ProviderError('credentials', waitMs)
@@ -121,21 +123,23 @@ export async function readResponse(response: Response, signal: AbortSignal, mode
     if (status === 400) throw new ProviderError('configuration', waitMs, undefined, 'bad_request')
     throw error
   }
-  const data = metadata.safeParse(raw)
+  // A corrupt usage field must never hide a conflicting response model.
+  const identity = responseModel.safeParse(raw)
+  const data = countsSchema.safeParse(raw)
   const counts = data.success && data.data.usage
   const usage = counts
     ? { inputTokens: counts.prompt_tokens, outputTokens: counts.completion_tokens }
     : undefined
-  if (data.success && data.data.model !== undefined && data.data.model !== model)
+  if (identity.success && identity.data.model !== undefined && identity.data.model !== model)
     throw new ProviderError('configuration', waitMs, usage, 'model_mismatch')
   if (status === 400) {
-    if (failedGeneration.safeParse(raw).success)
+    if (identity.success && failedGeneration.safeParse(raw).success)
       throw new ProviderError('invalid', waitMs, usage, 'json_validation')
     throw new ProviderError('configuration', waitMs, usage, 'bad_request')
   }
   if (status === 422) throw new ProviderError('invalid', waitMs, usage, 'unprocessable')
   const parsed = completion.safeParse(raw)
-  if (!data.success || !parsed.success)
+  if (!identity.success || !data.success || !parsed.success)
     throw new ProviderError('invalid', waitMs, usage, 'incomplete')
   const { finish_reason, message } = parsed.data.choices[0]!
   if (finish_reason === 'length') throw new ProviderError('invalid', waitMs, usage, 'length')

@@ -118,3 +118,52 @@ it('rejects unknown models and invalid allocations, debits actual usage and resp
   )
   expect(rows.rows).toEqual([{ input_tokens: 11, output_tokens: 7, blocked: true }])
 })
+it.each([
+  [400, 'invalid_request_error', 'json_validate_failed', false, false],
+  [400, 'invalid_request_error', 'unsupported_model', true, false],
+  [403, 'forbidden', 'invalid_key', true, true],
+  [429, 'busy', 'rate_limit', true, true],
+] as const)(
+  'persists the right scopes across a fresh pool for HTTP %i %s %s',
+  async (status, type, code, blocked, askBlocked) => {
+    const env = { AI_PROFILE: 'continuous', AI_GROQ_DAILY_CENTS: '15' }
+    const broken = groqProvider('fixture', model, async () =>
+      Response.json(
+        { error: { type, code } },
+        { status, headers: status === 429 ? { 'Retry-After': '125' } : {} },
+      ),
+    )
+    await expect(meteredModeration(c.db, broken, env)('test', signal)).rejects.toThrow()
+    const peer = c.connect()
+    try {
+      const db = drizzle(peer)
+      const admit = (name: string, selected: string, feature: 'summary' | 'ask' | 'commentary') => {
+        const call = {
+          ...prepare(provider, moderationPrompt('fixture')),
+          feature,
+          model: selected,
+          provider: name,
+        }
+        return matchTransaction(db, (tx) => reserve(tx, call, limits(env, selected, name)))
+      }
+      const row = (
+        await peer.query(
+          "select input_tokens,output_tokens,reserved,cooldown='infinity' as permanent from ai_requests",
+        )
+      ).rows[0]
+      expect(row.input_tokens).toBeNull()
+      expect(row.output_tokens).toBeNull()
+      expect(row.permanent === true).toBe(blocked && status !== 429)
+      expect((await peer.query('select outputs::int as n from ai_totals')).rows[0].n).toBe(
+        row.reserved,
+      )
+      expect(await admit('groq', model, 'summary')).toBe(blocked ? 'cooldown' : null)
+      expect(await admit('groq', 'openai/gpt-oss-120b', 'ask')).toBe(askBlocked ? 'cooldown' : null)
+      expect(
+        await admit('cloudflare', '@cf/ibm-granite/granite-4.0-h-micro', 'commentary'),
+      ).toBeNull()
+    } finally {
+      await peer.end()
+    }
+  },
+)
