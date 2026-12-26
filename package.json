@@ -43,6 +43,8 @@
     "test:cricket": "npm run build:shared && node --import tsx tests/cricket/verify.ts",
     "test:persistence": "npm run build:shared && node --import tsx tests/simulation/persistence.ts",
     "test:ledger": "npm run build:shared && node --import tsx tests/ai/ledger.ts",
+    "test:granite": "npm run build:shared && node --import tsx tests/ai/granite-run.ts --mock",
+    "test:granite-faults": "npm run build:shared && node tests/ai/granite-faults.mjs",
     "test:contention": "npm run build:shared && node --import tsx tests/simulation/contention.ts",
     "test:startup": "npm run build:shared && node --import tsx tests/simulation/startup.ts",
     "test:endurance": "npm run build:shared && node --import tsx tests/realtime/endurance.ts",

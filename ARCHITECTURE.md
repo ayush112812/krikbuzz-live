@@ -217,6 +217,12 @@ Each provider reservation estimates input conservatively from the UTF-8 byte len
 
 The small server adapter accepts a structured prompt and cancellation signal. Groq uses non-streaming [strict JSON Schema](https://console.groq.com/docs/structured-outputs), low [reasoning effort](https://console.groq.com/docs/reasoning), and [max_completion_tokens](https://console.groq.com/docs/api-reference). Only one stopped, non-refused completion within 16 KiB can pass validation. Errors, reasoning and provider metadata are never sent to the feed. There is no automatic switch. Innings summaries remain separate pending jobs.
 
+### Per-delivery model decision
+
+The preferred worker sends the same compact prompt used in the owner comparison. Its system message requests an editorial choice in JSON. Its user message contains only lettered sentences derived from the current delivery and its immediate resulting score and strike context. Sequence rotates the ordering. No chat, surrounding deliveries, identities of fans or outside facts enter this request. The model chooses which wording and available fact to emphasize. The server accepts exactly one allowed key and persists the corresponding complete sentence. There is no cached default answer, automatic paid fallback or inference in the scoring transaction.
+
+This is constrained model selection. The text of the options is deterministic. A reviewer requiring the model to author new prose may consider selection insufficient. Changing the prompt to request free composition would invalidate the measured comparison, expand the validation surface and require new authorized cost and quality evidence. Keep pending, invalid and failed generations visible.
+
 ## Innings summaries
 
 The writer commits the final delivery, completed card and unique job for the match, game and innings together. Migration 0006 adds the lease owner, attempt count, next eligibility and unique indexes on final sequence and terminal position within a match. The delivery writer does no new network work. In continuous mode the worker prioritizes recent innings, then uses the recovery budget for older eligible work after the persisted summary cursor. It pauses historical claims during live commentary lag.

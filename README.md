@@ -122,9 +122,13 @@ Run `npm run db:migrate` before using the APIs or the opt-in provider checks. Bo
 
 The development profile stays restrictive. The continuous profile uses provider, model and feature ceilings plus a smaller recovery allowance. Commentary can use Workers AI Granite to select grounded wording for each ball. `npm.cmd run ai:status` reports both queues, unknown token usage and cooldowns without calling a provider. See [cost assumptions and paired evaluation](TESTING.md#paired-commentary-evaluation).
 
+### Selected AI routes
+
+The owner completed a [paired comparison and ledger check](TESTING.md#owner-comparison-and-selected-routes). The preferred [opt-in profile](ops/ai-profile.example) selects Granite for ball commentary, Groq 120B for questions and Groq 20B for moderation and innings recaps. The model selects a delivery-specific wording from verified choices. Production stays off by default. Only mock runs belong in routine verification. See [the bounded test](TESTING.md#granite-endurance).
+
 ## AI usage
 
-Codex implemented the warm simulator standby, PostgreSQL accounting and queue recovery, the compact commentary selection, the opt-in runtime configuration and local verification. Comparing post-prefill startup with steady play showed that worker startup time was consuming the first deadline. Synthetic selection tests check the grounding rules. Real Granite quality and sustained provider capacity remain open.
+Codex implemented the warm simulator standby, PostgreSQL accounting and queue recovery, compact commentary selection, opt-in runtime configuration, bounded evaluation and local routing checks. Comparing post-prefill startup with steady play showed that worker startup time was consuming the first deadline. Synthetic selection tests check grounding. The owner tested both real routes on ten deliveries. Independent language review and sustained provider capacity remain open.
 
 ChatGPT and Gemini helped compare replay designs and review how extras affect strike. ChatGPT helped draft the reconnect check. One suggestion was to remove old deliveries at the end of each game. That would break replay for someone who disconnected before the last ball, so the design keeps the match history and assigns a new game ID on each loop.
 

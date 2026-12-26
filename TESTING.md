@@ -35,6 +35,92 @@ Run `npm.cmd run test:unit` or `npm.cmd run test:contract` for focused checks. T
 (Invoke-WebRequest http://127.0.0.1:5173/api/ready).Content
 ```
 
+## Owner comparison and selected routes
+
+The owner ran `tests/ai/compare.ts` against the same ten synthetic deliveries on each real provider. Each route returned ten accepted choices, zero rejections, ten distinct selected sentences and no adjacent repeats. The owner supplied these results and independently checked the database. They were not reproduced by the automated suite.
+
+| Commentary model                                 | Input / output total | Mean input / output |   Min / mean / median / max ms | Paced RPM | Estimated known USD |
+| ------------------------------------------------ | -------------------: | ------------------: | -----------------------------: | --------: | ------------------: |
+| Cloudflare `@cf/ibm-granite/granite-4.0-h-micro` |             740 / 60 |              74 / 6 | 617 / 1,029.30 / 992.5 / 1,568 |     3.872 |           0.0000193 |
+| Groq `openai/gpt-oss-20b`                        |          1,845 / 641 |        184.5 / 64.1 |      276 / 403.4 / 404.5 / 470 |     4.037 |          0.00054441 |
+
+The paced test confirmed JSON selection and usage reporting on the owner's routes. It did not test the 24 RPM cadence, linguistic quality over long sequences or actual billing. The existing comparison command below is retained for reproducibility. Do not repeat it for endurance verification.
+
+| Owner-checked ledger | Successful requests | Input / output total |
+| -------------------- | ------------------: | -------------------: |
+| Ask, Groq 120B       |                   1 |             696 / 87 |
+| Commentary, Granite  |                  10 |             740 / 60 |
+| Commentary, Groq 20B |                  11 |          2,061 / 703 |
+| Moderation, Groq 20B |                   1 |             243 / 32 |
+| Summary, Groq 20B    |                   1 |            363 / 258 |
+
+All 24 succeeded. The eleven Groq commentary rows include the earlier 216/62 smoke call. The ten paired calls alone determine the comparison means.
+
+### Selected operating forecast
+
+Use 37 full days, ₹90/USD, the new 74/6 Granite observation, and the individual Groq observations above. Apply 10% extra attempts at the same average usage to all four features. This is planning arithmetic. Short test samples, unrelated account traffic, daily variation, unknown usage, tax and FX can change actual spend.
+
+| Feature            | Daily requests | 37 days before retries | Input / output USD before allowances | USD with retries after assumed allowances |
+| ------------------ | -------------: | ---------------------: | -----------------------------------: | ----------------------------------------: |
+| Granite commentary |         34,560 |              1,278,720 |                        1.609 / 0.859 |                                         0 |
+| Groq summaries     |            290 |                 10,730 |                        0.662 / 0.997 |                                    1.8246 |
+| Groq Ask           |            132 |                  4,884 |                        1.122 / 0.302 |                                    1.5658 |
+| Groq moderation    |            263 |                  9,731 |                        0.402 / 0.112 |                                    0.5655 |
+
+[Cloudflare pricing](https://developers.cloudflare.com/workers-ai/platform/pricing/) gives 1,542 neurons per million input tokens and 10,158 per million output tokens. [Granite](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/) lists $0.017/$0.112 per million. At the measured mean each request uses 0.175056 neurons. That gives 6,049.94 daily before retries and 6,654.93 at 38,016 attempts, leaving 3,345.07 of the account's 10,000 daily allowance. This leaves 33.45% headroom if unused elsewhere. The break-even condition is `1542 × mean input + 10158 × mean output <= 10^10 / 38016`. With six output tokens the maximum mean input is 131.06. With 74 input tokens the maximum mean output is 14.66. These are separate bounds.
+
+[Groq 20B](https://console.groq.com/docs/model/openai/gpt-oss-20b) costs $0.17/$0.36 per million and [120B](https://console.groq.com/docs/model/openai/gpt-oss-120b) $0.33/$0.71. The combined model is $3.5963 (₹324) before retries and $3.9559 (₹356) including retries across 1,304,065 base requests. Doubling Ask and chat volume only gives $6.0872 (₹548) with retries. Raising commentary attempts by another 60% would take usage to 10,647.89 neurons/day. Free usage could stop. Above the allocation [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) is required, with a $5 monthly minimum plus $0.011 per thousand extra neurons. There is no automatic upgrade or paid fallback. [Groq free quotas](https://console.groq.com/docs/rate-limits) cannot sustain the supporting workload. Confirm the actual account limits, billing eligibility and provider dashboards before budgeting ₹300–₹500. The older scenarios further below predate the paired observations.
+
+## Granite endurance
+
+Run `npm.cmd run test:granite` for the full offline fixture with the test services running. The Windows wrapper below without a switch performs the same mock run, including prerequisite checks and service lifecycle. `npm.cmd run test:granite-faults` exercises short mock runs for a locked row, malformed selections, absent usage, 429, cancellation, slow inference and two workers competing for the same row. The budget tests also race sends near the ceiling.
+
+Only after separate authorization for up to 120 real requests, in a fresh PowerShell 7 shell at the repository root, use:
+
+```powershell
+& .\ops\granite-endurance.ps1 -ApproveGranite120
+```
+
+Use installed Node 24, the locked dependencies and local Docker Desktop. The wrapper starts only missing test services, builds shared code and prompts for an account ID and scoped Workers AI token. It pipes credentials to one process, clears temporary variables and stops only test services it started. The driver verifies the fixed loopback test database and non-superuser role, migrates a UUID schema, uses that namespace in Redis and drops only that schema on exit. Preserve the sanitized report and reconcile usage with Cloudflare. No secrets belong in environment files, arguments or reports.
+
+The owner process takes a database session lock to exclude a concurrent run. Two child hubs and a publisher have no evaluation credential. Each committed sequence schedules a single job using the normal worker. If a claim skips a locked row, the job can recheck that sequence for 1.5 seconds before giving up. There is no autonomous worker, backfill, external retry or Groq route. Shared PostgreSQL admission precedes an additional synchronous check and debit in the only process able to send. Per run the caps are 120 attempts, 32,000 reserved or accounted tokens and 60 estimated neurons. Each call reserves request bytes plus 256 and at most 16 output tokens, with a 1,200-unit upper bound. Two calls can be active. Unknown usage keeps the full reservation. The first failure, invalid output, missing usage, cooldown or budget refusal stops new provider work while the simulator continues. Actual charges depend on the external tokenizer and account. Re-running the command would start a new allowance and needs separate authorization.
+
+A passing run requires 120 validated lines, matching ledger totals, and no duplicate publications. Fifty sockets remain live throughout the 120 deliveries. Ten then reconnect to the other hub using a deliberately older saved cursor to check six-item replay. The driver compares scoring facts with PostgreSQL and checks mutable commentary separately. The report separates provider latency, commit acknowledgement to worker completion and commit to client line delivery. It measures live score latency from just before COMMIT and samples unresolved queue depth and age every half second. Review examples for factual accuracy, naturalness and whether the editorial choices are useful. Five minutes cannot establish month-long capacity or billing.
+
+### Local route and fault checks
+
+The mock production overlay recorded exactly the four expected feature/provider/model combinations among successful requests. The first 124 deliveries remained outside the live commentary activation boundary. The summary completed and 11 new lines were ready at the sample. Five successive messages across both hubs succeeded, the sixth returned 429, abuse returned 422 and both Ask requests returned answers. With the fixture provider stopped, chat returned 503 and persisted no new message. Four persisted intervals were 2,498 / 2,498 / 2,501 / 2,499 ms. The first affected ball recovered after the provider returned. Stopping both generation workers preserved scoring.
+
+The base overlay passed Caddy validation and three one-hop 308 checks using loopback, a private CA and the names `localhost` and `www.localhost`. The path and repeated, percent-encoded query parameters survived. The resolved public overlay published only Caddy 80 and 443. Local TLS checks establish routing and certificate trust under this CA. Public issuance, real DNS, inbound access and deployed latency remain unverified.
+
+With AI disabled the proxy probe observed 25 clients on each hub. All 2,500 live deliveries arrived, with zero missing, duplicate, inverted, mismatched or over-budget receipts. Generation-to-client p50/p95/p99/max was 28/43/49/56 ms, with a maximum persisted interval of 2,513 ms. Ten rejoins replayed 60 deliveries and caught up in at most 167.15 ms. The other 340 live receipts during recovery also matched. Mobile Edge rejoined after one hub stopped. Redis recovered a two-item backlog in 1,859 ms. With one simulator stopped, intervals were 2,620/2,505/2,501 ms. Deliberately stopping both left a 16,447 ms gap. A full restart also missed a deadline by 30,165 ms. A separate restored database resumed from 97 through 99. Schedule downtime around full stops.
+
+All 51 Edge checks passed. The integration run passed 132 tests but missed 13 when the cold publisher exceeded the cache fixture's 20-second drain window. Starting it halfway through the 1,001-row prefill preserved the backlog, assertions and timeouts. The isolated rerun passed all 13.
+
+Each of the initial six short mock scenarios received 200/200 live score frames, with a maximum persisted interval of 2,543 ms across runs. An invalid choice, missing usage, 429 with a two-minute cooldown and cancellation each stopped after a single attempt. The 3,400 ms fixture and competing-worker fixture each produced four validated lines from four calls. No duplicate publications occurred. After 110 prior sends only ten of 40 simultaneous contenders started a request. Separate tests exhausted tokens and neurons with attempts remaining.
+
+### Five-minute mock endurance
+
+The first run delivered all 6,000 scores but stopped at 12 validated lines when an idle claim was treated as terminal. The publisher can lock the same row while marking publication. A regression test held each new row locked, then released it. The bounded local recheck recovered all four deliveries with exactly four fixture calls. The revised seven fault scenarios passed with 1,400/1,400 score receipts and maximum persisted gap 2,559 ms. The wrapper started and stopped the missing test services on the first run. When they were already running it left them running.
+
+The complete rerun committed 120 balls in 297.506 seconds from first to last acknowledgement. Twenty skipped claims were rechecked. The driver and database agreed on 120 mock requests, zero real requests, 120 validated lines and 120 unique publications. Across 50 sockets on two hubs, 6,000 scores and 6,000 lines matched. No missing, duplicate, inverted or invalid scores, duplicate or missing lines, socket errors, writer errors or over-budget scores. Ten reconnects replayed 60 balls in at most 122.49 ms.
+
+| Local measurement in ms                     |      p50 |      p95 |      p99 |      Max |
+| ------------------------------------------- | -------: | -------: | -------: | -------: |
+| Mock provider                               |    1,037 |    1,044 |    1,047 |    1,076 |
+| Commit acknowledgement to worker completion | 1,130.73 | 1,204.39 | 1,236.84 | 1,247.37 |
+| Commit acknowledgement to client line       | 1,630.59 | 2,086.06 | 2,129.73 | 2,153.90 |
+| Live score from before commit               |    24.87 |    40.41 |    60.69 |    97.44 |
+| Persisted ball interval                     |    2,500 |    2,514 |    2,517 |    2,521 |
+
+The queue peaked at one item, oldest sampled age 1,170 ms, ending empty. Driver and worker pools peaked at four connections, three busy and zero waiting. Each hub peaked at five connections, four busy and one waiting. Maximum acquisition times were 44.10, 28.62 and 29.94 ms respectively. Peak rolling volume was 25 RPM without a 429 or cooldown. Fixed fixture usage of 8,880 input and 720 output tokens gives 21.00672 estimated neurons, with the same daily projections as the selected forecast. The fixture always chose A, yielding 82 distinct sentences and zero adjacent repeats. This measures the options and ordering. It cannot establish model quality.
+
+| Synthetic delivery                                      | Fixture selection                      |
+| ------------------------------------------------------- | -------------------------------------- |
+| 0.1, Rao scores one off Khan, Das next                  | One more for Rao — Das takes strike.   |
+| 2.0, one leg bye on the last legal delivery of the over | A single leg bye — that ends the over. |
+| 14.1, Dev bowls Das at 120/1                            | Dev bowls Das — 9 wickets left.        |
+
 ## Delivery and capacity checks on 26 December 2026
 
 Local Windows, Node 24.24.0, npm 11.21.3, Docker Desktop engine 28.5.1 and Compose 2.40.3, isolated PostgreSQL 17 and Redis 7. This evidence uses local clocks, synthetic providers and a private TLS authority. Run these individually after starting the test services above. Do not overlap with builds or other benchmarks.
@@ -179,6 +265,8 @@ The runner calls Granite first and then Groq 20B. It uses the same ten deliverie
 
 ## Continuous AI cost scenarios
 
+These historical sensitivity cases use the earlier single-call observations. Use the [selected forecast](#selected-operating-forecast) above for current planning.
+
 Estimate for **26 December 2026 through 31 January 2027**, inclusive. This models 37 full days at 2.5 seconds per delivery, 35,245 calls/day, 1,304,065 calls in total. Use ₹90/USD as an exchange-rate assumption, excluding taxes, FX fees, hosting, storage and DNS. The main estimate uses the owner-observed Groq tokens on all routes as a sensitivity case. Other tokenizers, reasoning tokens, invalid generations, traffic spikes and outages can change the bill.
 
 | Feature    | Calls/day | 37-day calls | Input / output per call | Groq input USD | Groq output USD |
@@ -200,7 +288,7 @@ Estimate for **26 December 2026 through 31 January 2027**, inclusive. This model
 
 [Granite 4.0 H Micro](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/) lists $0.017/$0.112 per million tokens. [Metering](https://developers.cloudflare.com/workers-ai/platform/pricing/) uses 1,542/10,158 neurons per million tokens, 10,000 free daily across the account and $0.011 per additional thousand. Calculate the free allocation daily after retries. Above it assume two [Workers Paid](https://developers.cloudflare.com/workers/platform/pricing/) subscription charges of $5 during the window, even for a small overage. At 216/62 with retries, 36,604 neurons/day cost about $10.83 in overage across 37 days. At 100/6, 8,179 neurons/day could fit the free allowance. At 120/8, 10,124 would exceed it. There is no automatic paid upgrade in the application. The free plan can stop returning results on exhaustion. Confirm actual debits, other account use and headroom.
 
-Try Granite first. Its [OpenAI-compatible chat endpoint](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/) supports the fixed model path. The model page exposes `response_format`, although the separate [JSON mode list](https://developers.cloudflare.com/workers-ai/features/json-mode/) does not explicitly name Granite. Confirm that JSON mode works on this route and that usage is returned in the bounded trial. The adapter requires a valid completion and the generated key must select a permitted line. The [default text generation limit](https://developers.cloudflare.com/workers-ai/platform/limits/) is 300 RPM, with lower limits for paid-only models. Confirm Granite eligibility and available throughput in the account. The ₹300–₹500 scenario depends on compact outputs, sufficient free neurons and supporting-provider capacity. The ₹1,500–₹2,500 scenarios are estimates only.
+Granite’s [OpenAI-compatible chat endpoint](https://developers.cloudflare.com/workers-ai/configuration/open-ai-compatibility/) supports the fixed model path. The model page exposes `response_format`, although the separate [JSON mode list](https://developers.cloudflare.com/workers-ai/features/json-mode/) does not explicitly name Granite. The owner received valid selections and usage in the ten-call comparison. The adapter requires a valid completion and the generated key must select a permitted line. The [default text generation limit](https://developers.cloudflare.com/workers-ai/platform/limits/) is 300 RPM, with lower limits for paid-only models. Confirm Granite eligibility and available throughput in the account. The ₹300–₹500 scenario depends on compact outputs, sufficient free neurons and supporting-provider capacity. The ₹1,500–₹2,500 scenarios are estimates only.
 
 [OpenRouter 20B](https://openrouter.ai/openai/gpt-oss-20b) lists Darkbloom at $0.017/$0.085 per million with other routes at different rates. The scenario includes a single [Standard card purchase fee](https://openrouter.ai/docs/faq) of 5.5% with an $0.80 floor, assumes exactly the necessary credits, and excludes unused top-up balances. A $5 credit purchase costs $5.80 before taxes. [Free routes](https://openrouter.ai/pricing) allow 20 RPM and 50/day, rising to 1,000/day after $10 of purchases. Paid routes inherit upstream limits and can encounter [balance and in-flight caps](https://openrouter.ai/docs/api_reference/limits). No OpenRouter integration was added. Before any use, require explicit approval of the endpoint and model, confirmation of structured output support, [routing controls](https://openrouter.ai/docs/guides/routing/provider-selection) with `only`, `allow_fallbacks=false`, `require_parameters=true` and per-token-class `max_price` ceilings. Confirm [usage and cost fields](https://openrouter.ai/docs/guides/guides/usage-accounting) against billing.
 
