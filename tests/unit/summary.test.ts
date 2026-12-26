@@ -1,3 +1,4 @@
+import { verifyRecaps } from '../ai/verify-recaps.js'
 import { expect, it } from 'vitest'
 import { inningsSummary } from '@krikbuzz/shared'
 import { summaryPrompt } from '../../server/src/summary-prompt.js'
@@ -18,7 +19,10 @@ it('licenses exactly three distinct facts with the correct score and attribution
     { text: 'S. Khan took 1 wicket for 17.', from: 1, through: 122 },
     { text: 'Over 1 produced 19 runs.', from: 1, through: 8 },
   ])
-  const reversed = sample.validate({ ...reply, highlights: [...reply.highlights].reverse() })
+  const reversed = sample.validate({
+    ...reply,
+    highlights: [...reply.highlights].reverse().join(''),
+  })
   expect(reversed.highlights[0]?.through).toBe(8)
   expect(groqProvider('unused', 'openai/gpt-oss-20b').prepare(sample.prompt).reserved).toBeLessThan(
     3000,
@@ -48,6 +52,10 @@ it.each([
   {},
   'text',
   { ...reply, extra: true },
+  { ...reply, highlights: 'AAA' },
+  { ...reply, highlights: 'AXZ' },
+  { ...reply, phase: 'future' },
+  { ...reply, style: 'invent' },
   { ...reply, highlights: reply.highlights.slice(1) },
   { ...reply, highlights: [...reply.highlights, 'Extra.'] },
   { ...reply, highlights: Array(3).fill(reply.highlights[0]) },
@@ -105,3 +113,8 @@ it('rejects incomplete innings and evidence past the final delivery', () => {
     }).success,
   ).toBe(false)
 })
+it('checks every offered ordering against an independent scorebook for 500 games and edge cases', () => {
+  const report = verifyRecaps()
+  console.info('Offline recap verification', JSON.stringify(report))
+  expect(report.innings).toBe(1014)
+}, 60000)

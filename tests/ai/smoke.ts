@@ -45,8 +45,8 @@ function samples(): Case[] {
           line.includes('25/2') &&
           line.includes('26') &&
           highlights.length === 3 &&
-          highlights.some((h) => h.text.includes('P. Das') && h.text.includes('14')) &&
-          highlights.some((h) => h.through === 8)
+          new Set(highlights.map((h) => h.text)).size === 3 &&
+          highlights.every((h) => h.from >= 1 && h.from <= h.through && h.through <= 122)
         )
       },
     },

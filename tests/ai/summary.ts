@@ -9,10 +9,15 @@ export function syntheticInnings() {
   return summaryPrompt(snapshot.game.firstInnings!, rows)
 }
 export function composition(prompt: Prompt) {
-  const { context, finish, endings, highlights } = JSON.parse(prompt.data)
+  if (prompt.feature !== 'summary') throw new Error('Expected summary')
+  const choices = prompt.schema.properties as Record<
+    'phase' | 'style' | 'highlights',
+    { enum: string[] }
+  >
   return {
-    summary: [context[0], finish[0], endings[0]].filter(Boolean).join('. ') + '.',
-    highlights: highlights.map((g: string[]) => g[0] + '.') as string[],
+    phase: choices.phase.enum[0]!,
+    style: choices.style.enum[0]!,
+    highlights: choices.highlights.enum[0]!,
   }
 }
 export function syntheticWorker(ms = 0, fault?: 'invalid' | 'credentials' | 'server') {

@@ -17,11 +17,10 @@ createServer(async (req, res) => {
         }
         break
       case 'innings_summary': {
-        const { context, finish, endings, highlights } = JSON.parse(data)
-        value = {
-          summary: [context[0], finish[0], endings[0]].filter(Boolean).join('. ') + '.',
-          highlights: highlights.map((g) => g[0] + '.'),
-        }
+        const fields = format.json_schema.schema.properties
+        value = Object.fromEntries(
+          Object.entries(fields).map(([field, schema]) => [field, schema.enum[0]]),
+        )
         break
       }
       default:

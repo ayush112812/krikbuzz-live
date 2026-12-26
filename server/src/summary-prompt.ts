@@ -127,22 +127,22 @@ export function topics(card: Innings, rows: Fact[]) {
       ),
     )
   if (candidates.length < 3) throw new Error('Insufficient evidence')
-  return candidates.slice(0, 3)
+  return candidates
 }
 
-const output = z.strictObject({
-  summary: z.string().max(500),
-  highlights: z.array(z.string().max(400)).length(3),
-})
-const schema = {
-  type: 'object',
-  additionalProperties: false,
-  required: ['summary', 'highlights'],
-  properties: {
-    summary: { type: 'string' },
-    highlights: { type: 'array', items: { type: 'string' } },
-  },
+// Offer overlapping shortlists with every ordering. Even a constrained decoder
+// cannot select the same event twice. Keep the schema small for high-scoring games.
+function orders(ids: string[]) {
+  const options = new Set<string>()
+  for (const [i, a] of ids.entries()) {
+    const b = ids[(i + 1) % ids.length]!
+    const c = ids[(i + 2) % ids.length]!
+    for (const key of [a + b + c, a + c + b, b + a + c, b + c + a, c + a + b, c + b + a])
+      options.add(key)
+  }
+  return [...options]
 }
+
 export function summaryPrompt(card: Innings, rows: Fact[]) {
   const highlights = topics(card, rows)
   const c = scorecard(card)
@@ -155,53 +155,63 @@ export function summaryPrompt(card: Innings, rows: Fact[]) {
         : c.target === c.runs + 1
           ? 'The match ended in a tie'
           : c.bowlingTeam + ' won by ' + units(c.target - 1 - c.runs, 'run')
-  const finish = [c.battingTeam + ' finished on ' + score, c.battingTeam + ' posted ' + score]
+  const target = c.target === null ? '' : 'The target was ' + c.target + '. '
   const power = rows.filter((b) => b.over <= 6)
-  const context =
-    power.length < rows.length
-      ? [
-          'The powerplay yielded ' + units(total(power), 'run'),
-          'The first six overs brought ' + units(total(power), 'run'),
-        ]
-      : []
+  const phases: Record<string, string> = {}
+  if (power.length < rows.length)
+    phases.start = 'The powerplay yielded ' + units(total(power), 'run')
   if (c.legalBalls >= 90)
-    context.push(
-      'Overs 7–15 brought ' + units(total(rows.filter((b) => b.over >= 7 && b.over <= 15)), 'run'),
-    )
+    phases.middle =
+      'Overs 7–15 brought ' + units(total(rows.filter((b) => b.over >= 7 && b.over <= 15)), 'run')
   if (c.legalBalls === 120)
-    context.push(
-      'The last five overs added ' + units(total(rows.filter((b) => b.over >= 16)), 'run'),
-    )
-  const endings = [chase]
-  if (c.target === null) endings.push('The target for ' + c.bowlingTeam + ' is ' + (c.runs + 1))
-  else endings.push('The target was ' + c.target + ' and ' + chase.replace(/^The /, 'the '))
-  const data = { context, finish, endings, highlights: highlights.map((h) => h.lines) }
+    phases.close =
+      'The last five overs added ' + units(total(rows.filter((b) => b.over >= 16)), 'run')
+  const ids = highlights.map((_, i) => String.fromCharCode(65 + i))
+  const options = {
+    phase: [...Object.keys(phases), 'none'],
+    style: ['score', 'result'],
+    highlights: orders(ids),
+  }
+  const output = z.strictObject({
+    phase: z.enum(options.phase),
+    style: z.enum(options.style),
+    highlights: z.enum(options.highlights),
+  })
   const prompt: Prompt = {
     feature: 'summary',
-    schema,
     maxTokens: 384,
+    schema: {
+      type: 'object',
+      additionalProperties: false,
+      required: Object.keys(options),
+      properties: Object.fromEntries(
+        Object.entries(options).map(([k, values]) => [k, { type: 'string', enum: values }]),
+      ),
+    },
     system:
-      'Write a short cricket recap using only the exact clauses supplied. Compose summary from one context (if present), one finish and one ending, in that order. Join with ". " or ", and " (lowercase The after and). End with a period. Write three highlights in your preferred order, one exact alternative from each group plus a period. No other words.',
-    data: JSON.stringify(data),
+      'Edit a cricket recap. Choose the most revealing phase or none. Lead with score or result. Pick the best supported trio of highlight IDs in news order, strongest first. Use only the allowed codes.',
+    data: JSON.stringify({
+      score: c.battingTeam + ' ' + score,
+      result: target + chase,
+      phases,
+      highlights: Object.fromEntries(ids.map((id, i) => [id, highlights[i]!.lines[0]])),
+    }),
   }
-  // Validate the entire prose against facts from this innings. Never accept a
-  // different player, number or causal link, even when each word appears elsewhere.
   function validate(raw: unknown) {
-    const value = output.parse(raw)
-    let paragraphs = context.length ? context : finish
-    for (const group of context.length ? [finish, endings] : [endings]) {
-      paragraphs = paragraphs.flatMap((a) =>
-        group.flatMap((b) => [a + '. ' + b, a + ', and ' + b.replace(/^The /, 'the ')]),
-      )
+    const pick = output.parse(raw)
+    const phase = phases[pick.phase]
+    const direct = pick.style === 'score'
+    const ending = target + chase
+    const lines = direct
+      ? [phase, c.battingTeam + ' finished on ' + score, ending]
+      : [ending, c.battingTeam + ' posted ' + score, phase]
+    return {
+      summary: lines.filter(Boolean).join('. ') + '.',
+      highlights: [...pick.highlights].map((id) => {
+        const event = highlights[ids.indexOf(id)]!
+        return { text: event.lines[direct ? 0 : 1] + '.', from: event.from, through: event.through }
+      }),
     }
-    if (!paragraphs.some((p) => value.summary === p + '.')) throw new Error('Unsupported summary')
-    const unused = new Set(highlights)
-    const verified = value.highlights.map((text) => {
-      const event = highlights.find((h) => h.lines.some((l) => l + '.' === text))
-      if (!event || !unused.delete(event)) throw new Error('Unsupported highlight')
-      return { text, from: event.from, through: event.through }
-    })
-    return { summary: value.summary, highlights: verified }
   }
   return { prompt, validate }
 }
