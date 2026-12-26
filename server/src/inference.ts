@@ -13,11 +13,23 @@ type Fault =
   | 'network'
   | 'server'
   | 'invalid'
+type Diagnostic =
+  | 'json_validation'
+  | 'malformed_json'
+  | 'incomplete'
+  | 'length'
+  | 'refusal'
+  | 'oversized'
+  | 'model_mismatch'
+  | 'semantic'
+  | 'unprocessable'
+  | 'bad_request'
 export class ProviderError extends Error {
   constructor(
     readonly kind: Fault,
     readonly waitMs = 0,
     readonly usage?: Usage,
+    readonly diagnostic?: Diagnostic,
   ) {
     super(kind)
   }
@@ -140,16 +152,18 @@ export async function invoke<T>(call: Call, signal: AbortSignal, validate: (valu
     try {
       result = { ok: true, value: validate(response.value) }
     } catch {
-      throw new ProviderError('invalid')
+      throw new ProviderError('invalid', 0, usage, 'semantic')
     }
   } catch (error) {
-    if (error instanceof ProviderError) usage ??= error.usage
+    if (error instanceof ProviderError) {
+      usage ??= error.usage
+      waitMs = Math.max(waitMs, error.waitMs)
+    }
     const fault = signal.aborted
       ? new ProviderError(signal.reason?.name === 'TimeoutError' ? 'timeout' : 'cancelled')
       : error instanceof ProviderError
         ? error
         : new ProviderError('network')
-    waitMs = Math.max(waitMs, fault.waitMs)
     result = { ok: false, error: fault }
   }
   const metrics = {
@@ -180,9 +194,17 @@ export async function account(
   if (!updated) throw new Error('Missing reservation')
 }
 
-export function logCall(call: Call, { metrics }: Awaited<ReturnType<typeof invoke>>) {
+export function logCall(call: Call, { metrics, result }: Awaited<ReturnType<typeof invoke>>) {
   const { feature, provider, model, reserved } = call
   console.info(
-    JSON.stringify({ event: 'inference', feature, provider, model, reserved, ...metrics }),
+    JSON.stringify({
+      event: 'inference',
+      feature,
+      provider,
+      model,
+      reserved,
+      ...metrics,
+      ...(!result.ok && { diagnostic: result.error.diagnostic }),
+    }),
   )
 }

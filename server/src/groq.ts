@@ -24,8 +24,8 @@ const completion = z.object({
   choices: z
     .array(
       z.object({
-        finish_reason: z.literal('stop'),
-        message: z.object({ content: z.string(), refusal: z.null().optional() }),
+        finish_reason: z.string(),
+        message: z.object({ content: z.string().nullish(), refusal: z.string().nullish() }),
       }),
     )
     .length(1),
@@ -58,16 +58,12 @@ function cooldown(response: Response) {
   return Math.ceil(wait)
 }
 
-export async function readResponse(response: Response, signal: AbortSignal, model: string) {
-  const { status, body } = response
-  const waitMs = cooldown(response)
-  if (!response.ok || !body || Number(response.headers.get('content-length')) > maxBytes) {
-    void body?.cancel().catch(() => {})
-    if (status === 429) throw new ProviderError('rate', waitMs)
-    if (status === 401 || status === 403) throw new ProviderError('credentials')
-    if (status >= 500 || status === 408) throw new ProviderError('server', waitMs)
-    if (status >= 400 && status !== 422) throw new ProviderError('configuration')
-    throw new ProviderError('invalid', waitMs)
+async function readBody(response: Response, signal: AbortSignal, waitMs: number) {
+  const { body } = response
+  if (!body) throw new ProviderError('invalid', waitMs, undefined, 'incomplete')
+  if (Number(response.headers.get('content-length')) > maxBytes) {
+    void body.cancel().catch(() => {})
+    throw new ProviderError('invalid', waitMs, undefined, 'oversized')
   }
   const reader = body.getReader()
   const cancel = () => {
@@ -80,32 +76,78 @@ export async function readResponse(response: Response, signal: AbortSignal, mode
   try {
     while (true) {
       signal.throwIfAborted()
-      const { done, value } = await reader.read()
+      const { done, value } = await reader.read().catch(() => {
+        throw new ProviderError('network', waitMs)
+      })
+      signal.throwIfAborted()
       if (done) break
       bytes += value.byteLength
-      if (bytes > maxBytes) throw new ProviderError('invalid', waitMs)
+      if (bytes > maxBytes) throw new ProviderError('invalid', waitMs, undefined, 'oversized')
       text += decoder.decode(value, { stream: true })
     }
-    const raw: unknown = JSON.parse(text + decoder.decode())
-    const data = metadata.parse(raw)
-    const usage = data.usage && {
-      inputTokens: data.usage.prompt_tokens,
-      outputTokens: data.usage.completion_tokens,
-    }
-    if (data.model && data.model !== model) throw new ProviderError('configuration', waitMs, usage)
-    try {
-      const value: unknown = JSON.parse(completion.parse(raw).choices[0]!.message.content)
-      return { value, waitMs, ...(usage && { usage }) }
-    } catch {
-      // Even a refused or truncated generation can be billable.
-      throw new ProviderError('invalid', waitMs, usage)
-    }
+    return JSON.parse(text + decoder.decode()) as unknown
   } catch (error) {
     if (error instanceof ProviderError) throw error
-    throw new ProviderError('invalid', waitMs)
+    throw new ProviderError('invalid', waitMs, undefined, 'malformed_json')
   } finally {
     signal.removeEventListener('abort', cancel)
     cancel()
+  }
+}
+
+// Only this exact pair identifies failed generation on a 400. Never copy a
+// provider message, diagnostic payload or free-form error code into logs.
+const failedGeneration = z.object({
+  error: z.object({
+    type: z.literal('invalid_request_error'),
+    code: z.literal('json_validate_failed'),
+  }),
+})
+export async function readResponse(response: Response, signal: AbortSignal, model: string) {
+  const { status } = response
+  const waitMs = cooldown(response)
+  if (!response.ok && status !== 400 && status !== 422) {
+    void response.body?.cancel().catch(() => {})
+    if (status === 429) throw new ProviderError('rate', waitMs)
+    if (status === 401 || status === 403) throw new ProviderError('credentials', waitMs)
+    if (status >= 500 || status === 408) throw new ProviderError('server', waitMs)
+    if (status >= 400) throw new ProviderError('configuration', waitMs)
+    throw new ProviderError('invalid', waitMs)
+  }
+  let raw: unknown
+  try {
+    raw = await readBody(response, signal, waitMs)
+  } catch (error) {
+    if (status === 400) throw new ProviderError('configuration', waitMs, undefined, 'bad_request')
+    throw error
+  }
+  const data = metadata.safeParse(raw)
+  const counts = data.success && data.data.usage
+  const usage = counts
+    ? { inputTokens: counts.prompt_tokens, outputTokens: counts.completion_tokens }
+    : undefined
+  if (data.success && data.data.model !== undefined && data.data.model !== model)
+    throw new ProviderError('configuration', waitMs, usage, 'model_mismatch')
+  if (status === 400) {
+    if (failedGeneration.safeParse(raw).success)
+      throw new ProviderError('invalid', waitMs, usage, 'json_validation')
+    throw new ProviderError('configuration', waitMs, usage, 'bad_request')
+  }
+  if (status === 422) throw new ProviderError('invalid', waitMs, usage, 'unprocessable')
+  const parsed = completion.safeParse(raw)
+  if (!data.success || !parsed.success)
+    throw new ProviderError('invalid', waitMs, usage, 'incomplete')
+  const { finish_reason, message } = parsed.data.choices[0]!
+  if (finish_reason === 'length') throw new ProviderError('invalid', waitMs, usage, 'length')
+  if (message.refusal != null || finish_reason === 'content_filter')
+    throw new ProviderError('invalid', waitMs, usage, 'refusal')
+  if (finish_reason !== 'stop' || !message.content)
+    throw new ProviderError('invalid', waitMs, usage, 'incomplete')
+  try {
+    const value: unknown = JSON.parse(message.content)
+    return { value, waitMs, ...(usage && { usage }) }
+  } catch {
+    throw new ProviderError('invalid', waitMs, usage, 'malformed_json')
   }
 }
 

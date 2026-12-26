@@ -1,3 +1,5 @@
+import { evaluation } from '../moderation/evaluation.js'
+import { personalAbuse } from '../../server/src/moderation.js'
 import { hold } from '../moderation/fixture.js'
 import { expect, it } from 'vitest'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -116,4 +118,24 @@ it('uses Unicode code points, rejects invisible, malformed or multiline text', (
     '\0',
   ])
     expect(chatRequest.safeParse({ text }).success).toBe(false)
+})
+it('requires AI even for explicit abuse and never overrides a block', async () => {
+  let calls = 0
+  for (const [text, expected, veto] of evaluation) {
+    expect(personalAbuse(text)).toBe(veto)
+    expect(
+      await moderation(async () => {
+        calls++
+        return { decision: 'allow' }
+      }).review(text, signal),
+    ).toBe(veto ? 'block' : 'allow')
+    expect(await moderation(async () => ({ decision: expected })).review(text, signal)).toBe(
+      expected,
+    )
+    expect(await moderation(async () => ({ decision: 'block' })).review(text, signal)).toBe('block')
+    await expect(
+      moderation(async () => ({ decision: 'maybe' })).review(text, signal),
+    ).rejects.toThrow()
+  }
+  expect(calls).toBe(evaluation.length)
 })
