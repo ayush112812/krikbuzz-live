@@ -20,11 +20,15 @@ beforeAll(async () => {
   await link.start()
   cache = recentBalls(link, c.schema)
   keys = cacheKeys(c.schema, 'demo')
-  await c.tick(last)
+  // Start with a backlog, then keep publishing during fixture generation as in live play.
+  // A cold drain of all 1,001 rows made cache correctness depend on Docker I/O speed.
+  const backlog = Math.floor(last / 2)
+  await c.tick(backlog)
+  const publisher = await c.worker('publisher')
+  await c.tick(last - backlog)
   history = []
   while (history.length < last)
     history.push(...(await readBallBatch(c.db, 'demo', history.length, last)))
-  const publisher = await c.worker('publisher')
   await c.drained(last)
   await publisher.stop()
   api = await startApi()
