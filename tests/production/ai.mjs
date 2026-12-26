@@ -88,7 +88,17 @@ try {
       const result = JSON.parse(question.data)
       assert(result.status === 'answered' && result.answer)
     }
-    assert.equal(sql("select count(distinct feature) from ai_requests where outcome='ok'"), '4')
+    assert.deepEqual(
+      sql(
+        "select distinct feature,provider,model from ai_requests where outcome='ok' order by feature",
+      ).split(/\r?\n/),
+      [
+        'ask|groq|openai/gpt-oss-120b',
+        'commentary|cloudflare|@cf/ibm-granite/granite-4.0-h-micro',
+        'moderation|groq|openai/gpt-oss-20b',
+        'summary|groq|openai/gpt-oss-20b',
+      ],
+    )
     const diagnostic = JSON.parse(tools('server/dist/ai-status.js'))
     assert.equal(diagnostic.activation.length, 2)
     lab.main.stats()

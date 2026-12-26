@@ -14,7 +14,7 @@ http://:8090 {
 	respond /alive 200
 }
 
-http://{$SITE_HOST} {
+http://{$SITE_HOST}, http://www.{$SITE_HOST}, https://www.{$SITE_HOST} {
 	redir https://{$SITE_HOST}{$REDIRECT_PORT}{uri} 308
 }
 

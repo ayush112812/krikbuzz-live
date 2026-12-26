@@ -60,12 +60,22 @@ The generator refuses to overwrite a file. It generates independent 32-byte hexa
 
 The internal API bridge assigns dynamic addresses only from 172.30.239.8/29 within 172.30.239.0/28. Caddy must retain 172.30.239.2 even when both hubs start first. Check the effective IPAM range and the actual network after an upgrade. Plan network recreation during the maintenance window if an older bridge still uses the entire subnet. Preserve all data volumes.
 
+### Canonical site and selected AI profile
+
+The owner reports an existing m7i-flex.large in Mumbai with an associated Elastic IP, Ubuntu 24.04, Docker and Compose, two vCPUs, 8 GiB RAM and 50 GiB encrypted gp3. The owner completed registrar verification and checked both DNS names against the intended address. Ports 80 and 443 were unreachable before launch. These are owner observations. No production connectivity or firewall state is inferred from a local rehearsal.
+
+1. After separate authorization, pin the new reviewed revision. Use the existing release archive, backup and restore steps below. Check both DNS records, stale AAAA records and CAA, the associated static IP, inbound 80/443, host firewall, time, disk and available memory. Use `KB_HOST=krikbuzz.in` in private settings without a prefix, scheme or port. The alias derives from the same value. Never set the rehearsal redirect port in the public overlay.
+2. From that release use the `kb` wrapper below. Run `kb --profile tools config --quiet`, build the two images and run `kb run --rm --no-deps -T --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile`. Keep the previous revision, images and compatible settings. Stop if validation fails. Apply through 0007, confirm eight distinct migrations, seed idempotently and verify both hubs and the simulator before starting Caddy.
+3. Caddy manages certificates for both names with persistent data and config volumes. HTTP on either name and HTTPS on the alias issue 308 directly to the primary HTTPS URL with the original path and query. Use the primary hostname for WSS. Expose no other application ports. After authorization, verify certificate chains for both names, all three redirects including repeated encoded parameters, exact health, readiness, WSS replay, 50-client load and mobile fan flows.
+4. Keep inference disabled for the initial checks. For the separately approved AI phase, merge [the selected route settings](ops/ai-profile.example) into the protected file and follow [AI activation](#production-ai-activation). Keep budget approval and secret mounts separate. Verify actual per-feature routes, spend, quality, oldest pending age and live score gaps. Do not substitute an unapproved model on failure.
+5. If AI degrades, disable the workers and roll the hubs back to the base definition. For a routing regression, restore the last compatible Caddy definition, hostname settings and image, validate and recreate only the edge. Preserve certificate volumes. For schema incompatibility follow the separate backup restore procedure. Recheck the score cursor and public routing before reopening traffic.
+
 ## Release gates
 
 - Use the approved private full revision and a clean tracked archive. Verify the commit, CI, image tags and digest. The earlier checkpoint alone lacks migration 0007 and the generation overlay.
 - On the existing Mumbai EC2 host verify two vCPUs, 8 GiB RAM, 2 GiB swap, encrypted 50 GiB gp3, Ubuntu 24.04, time sync and disk headroom. Measure actual memory, swap and daily growth before trusting the local results. Confirm a stable public IP and domain control.
 - Quiesce writes, back up and rehearse restoration. Keep a compatible rollback image, settings and database snapshot. Apply through 0007 once, seed idempotently, check the activation cursors and start the writers and publisher before serving traffic.
-- After authorization point `krikbuzz.in` to that static IP, remove any incorrect IPv6 route, verify DNS and public HTTPS/WSS. Expose only Caddy for application traffic. Verify an incognito mobile session, signup, replay, predictions, chat and Ask.
+- After authorization recheck both DNS names against that static IP and verify public HTTPS/WSS. Stop for an incorrect IPv6 route. Expose only Caddy for application traffic. Verify an incognito mobile session, signup, replay, predictions, chat and Ask.
 - Keep AI disabled until access, language quality, throughput, quotas, spending limits, recovery and failure alerts pass. Verify real outputs and billed tokens independently. Repeat the 50-client and mixed measurements on the approved public URL. Check every receipt and stored interval across game rollover. Continue monitoring score age, backlog, spend and disk through the review period.
 
 ## Start or upgrade
@@ -80,6 +90,7 @@ kb() {
 kb --profile tools config --quiet
 kb build api-a
 kb build caddy
+kb run --rm --no-deps -T --entrypoint caddy caddy validate --config /etc/caddy/Caddyfile
 ```
 
 ### Initialize or upgrade

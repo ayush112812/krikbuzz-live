@@ -2,6 +2,7 @@ import assert from 'node:assert/strict'
 import { randomUUID } from 'node:crypto'
 import { setTimeout as sleep } from 'node:timers/promises'
 import WebSocket from 'ws'
+import { request } from 'node:http'
 import { rehearsal } from './stack.mjs'
 import { client, accountAndPrediction, browserFailover, until, match } from './client.mjs'
 
@@ -61,13 +62,33 @@ async function start() {
   compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '90')
   const ca = stack.run(['exec', '-T', 'caddy', 'cat', '/data/caddy/pki/authorities/local/root.crt'])
   const web = client(ca)
-  // Use localhost in the Host header so the site matcher can redirect.
-  const redirect = await fetch('http://localhost:18080/api/health?a=1', {
-    redirect: 'manual',
-    signal: AbortSignal.timeout(5000),
-  })
-  assert.equal(redirect.status, 308)
-  assert.equal(redirect.headers.get('location'), 'https://localhost:18443/api/health?a=1')
+  compose('exec', '-T', 'caddy', 'caddy', 'validate', '--config', '/etc/caddy/Caddyfile')
+  const path = '/api/health?a=1&b=a%2Fb&b=2'
+  const target = 'https://localhost:18443' + path
+  for (const host of ['localhost', 'www.localhost']) {
+    const redirect = await new Promise((resolve, reject) => {
+      request(
+        {
+          hostname: '127.0.0.1',
+          port: 18080,
+          path,
+          headers: { host: host + ':18080' },
+          signal: AbortSignal.timeout(5000),
+        },
+        (res) => {
+          res.resume()
+          resolve(res)
+        },
+      )
+        .on('error', reject)
+        .end()
+    })
+    assert.equal(redirect.statusCode, 308)
+    assert.equal(redirect.headers.location, target)
+  }
+  const alias = await client(ca, 'www.localhost').api(path, 308)
+  assert.equal(alias.headers.location, target)
+  console.log('Caddy validation, canonical HTTP and HTTPS alias redirects passed')
   assert.equal((await web.api('/api/health')).data, '{"status":"ok"}')
   for (const path of ['/api', '/api/unknown', '/ws/unknown', '/ws']) {
     assert(!(await web.api(path, 404)).data.includes('<html'))

@@ -8,6 +8,7 @@ import {
   writeFileSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmdirSync,
   unlinkSync,
 } from 'node:fs'
@@ -57,15 +58,11 @@ export function rehearsal(mock = false) {
         'KB_AI_APPROVAL=yes',
         'KB_GROQ_CENTS=40',
         'KB_CF_CENTS=30',
-        'KB_COMMENTARY_PROVIDER=cloudflare',
-        'KB_COMMENTARY_MODEL=@cf/ibm-granite/granite-4.0-h-micro',
+        readFileSync('ops/ai-profile.example', 'utf8').trim(),
         'KB_CF_ACCOUNT=' + 'a'.repeat(32),
-        'KB_ASK_PROVIDER=groq',
-        'KB_MODERATION_PROVIDER=groq',
         'KB_GROQ_FILE=' + dummy.replaceAll('\\', '/'),
         'KB_COMMENTARY_FILE=' + dummy.replaceAll('\\', '/'),
         'KB_LIMITS_FILE=' + limits.replaceAll('\\', '/'),
-        'KB_COMMENTARY_TOKENS=16',
         '',
       ].join('\n'),
     )
@@ -119,6 +116,33 @@ export function rehearsal(mock = false) {
     }
     // Check the effective ports privately. No public services or certificates.
     const config = JSON.parse(run(['config', '--format', 'json']))
+    // Resolve the public definition without starting it or requesting a certificate.
+    const release = JSON.parse(
+      docker([
+        'compose',
+        '--env-file',
+        file,
+        '-p',
+        name,
+        '-f',
+        'compose.production.yaml',
+        '-f',
+        'compose.public.yaml',
+        'config',
+        '--format',
+        'json',
+      ]),
+    )
+    const edge = release.services.caddy
+    assert.equal(edge.environment.SITE_HOST, 'localhost')
+    assert.deepEqual(
+      edge.ports.map((p) => Number(p.published)).sort((a, b) => a - b),
+      [80, 443],
+    )
+    assert(edge.volumes.some((v) => v.type === 'volume' && v.target === '/data'))
+    for (const [role, service] of Object.entries(release.services)) {
+      if (role !== 'caddy') assert(!service.ports)
+    }
     assert.equal(config.networks.backend.ipam.config[0].ip_range, '172.30.239.8/29')
     assert.equal(config.services.caddy.networks.backend.ipv4_address, '172.30.239.2')
     for (const [service, entry] of Object.entries(config.services)) {

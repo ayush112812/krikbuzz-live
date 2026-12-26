@@ -13,14 +13,14 @@ export async function until(check, ms = 20000) {
 }
 
 export const match = '/api/matches/demo'
-export function client(ca) {
+export function client(ca, hostname = 'localhost') {
   let pin
   function api(path, status = 200, { body, token, headers = {} } = {}) {
     return new Promise((resolve, reject) => {
       const req = request(
         {
           hostname: '127.0.0.1',
-          servername: 'localhost',
+          servername: hostname,
           ca,
           port: 18443,
           path,
@@ -28,7 +28,7 @@ export function client(ca) {
           agent: false,
           method: body ? 'POST' : 'GET',
           headers: {
-            host: 'localhost:18443',
+            host: hostname + ':18443',
             ...headers,
             ...(body && { 'content-type': 'application/json' }),
             ...(token && { authorization: 'Bearer ' + token }),

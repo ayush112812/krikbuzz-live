@@ -1,0 +1,7 @@
+# Append to protected release settings only after separate approval.
+# No credentials, spend approval, or automatic fallback.
+KB_COMMENTARY_PROVIDER=cloudflare
+KB_COMMENTARY_MODEL=@cf/ibm-granite/granite-4.0-h-micro
+KB_COMMENTARY_TOKENS=16
+KB_ASK_PROVIDER=groq
+KB_MODERATION_PROVIDER=groq
