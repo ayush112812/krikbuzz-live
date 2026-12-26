@@ -6,7 +6,7 @@ import { databaseTimeout, matchTransaction } from '../../server/src/transaction.
 import { advanceMatch } from '../../server/src/writer.js'
 import { cluster, eventually } from './cluster.js'
 import { distribution, prefill, until } from './loopback.js'
-import { compare, type Commit } from './measurement.js'
+import { clientEvidence, compare, type Commit } from './measurement.js'
 import { outage } from './outage.js'
 import { recovery } from './recovery.js'
 import { completeSession } from './session.js'
@@ -38,6 +38,7 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
   const through = since + count
   const commits: Commit[] = []
   let simulator: Promise<void> | undefined
+  const attempts: { seq: number; ms: number; result: string }[] = []
   let writerFailures = 0
   let ai: Awaited<ReturnType<typeof commentaryLoad>> | undefined
   let timeouts = 0
@@ -92,11 +93,14 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     void recaps?.catch(() => undefined)
     const ready = clock()
     simulator = runSimulator(async () => {
+      const startedAt = performance.now()
+      const seq = since + commits.length + 1
       try {
         const { result, before, host } = await matchTransaction(c.db, async (tx) => {
           const result = await advanceMatch(tx, 'demo', 'auto')
           return { result, host: clock(), before: performance.now() }
         })
+        attempts.push({ seq, result: result.kind, ms: performance.now() - startedAt })
         if (result.kind === 'committed') {
           commits.push({ seq: result.seq, before, ack: performance.now() })
           ai?.offer(result.seq)
@@ -114,6 +118,11 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
         } else if (result.kind !== 'waiting') writerFailures++
         return result
       } catch (error) {
+        attempts.push({
+          seq,
+          result: databaseTimeout(error) ? 'timeout' : 'error',
+          ms: performance.now() - startedAt,
+        })
         if (databaseTimeout(error)) timeouts++
         writerFailures++
         throw error
@@ -129,6 +138,21 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     const ledger = ai
       ? await ai.verify(since, through)
       : await readBallBatch(c.db, 'demo', since, through)
+    const times = new Map(commits.map((t) => [t.seq, t]))
+    // Preserve delivery evidence even if a secondary workload assertion fails.
+    if (summaryMode === 'incident')
+      console.log(
+        JSON.stringify({
+          attempts,
+          clients: clientEvidence(c.fans, ledger, times),
+          guests: views?.evidence(ledger, times),
+          incidentPlayback: compare(c.fans, ledger, times).report,
+          persistedMs: distribution(beats.slice(1).map((b, i) => b.db - beats[i]!.db)),
+          ackMs: distribution(commits.slice(1).map((t, i) => t.ack - commits[i]!.ack)),
+          writerFailures,
+          timeouts,
+        }),
+      )
     assert.deepEqual(
       commits.map((t) => t.seq),
       ledger.map((b) => b.seq),
@@ -137,7 +161,6 @@ async function stable(loaded: boolean, browsing: boolean, chat: boolean) {
     await questions?.verify(ledger)
     if (recaps) (await recaps)()
     assert.equal(progress.latest, through)
-    const times = new Map(commits.map((t) => [t.seq, t]))
     const chatReport = await conversation?.verify()
     const browsingReport = await views?.verify(ledger, times)
     if (views)

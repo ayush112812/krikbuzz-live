@@ -138,6 +138,9 @@ async function launch(options: Setup) {
     })
   try {
     const origin = await app.listen({ host: '127.0.0.1', port: 0 })
+    // Startup can outlive the parent's readiness deadline. Close the late
+    // hub without sending on a dead channel or masking the original timeout.
+    if (!process.connected) return app.close()
     process.on('message', (command) => {
       if (command === 'cork' && slow && !corked) {
         slow.cork()

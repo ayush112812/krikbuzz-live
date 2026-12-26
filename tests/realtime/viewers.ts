@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict'
 import { buckets, leaderboardResponse, predictionPoints, type PublicBall } from '@krikbuzz/shared'
 import { join, received } from './cluster.js'
-import { recoverChat } from './chat-load.js'
+import { recoverChat, expectedChatMessages } from './chat-load.js'
 import { Fan } from './fan.js'
 import { distribution } from './loopback.js'
-import { compare, type Commit } from './measurement.js'
+import { clientEvidence, compare, type Commit } from './measurement.js'
 import { completeSession } from './session.js'
 
 // Keep the 50 signed-in sockets live throughout. Two extra guest tabs cross
@@ -71,6 +71,8 @@ export async function viewers(origins: string[], tokens: string[], since: number
     throw new Error('Could not open prediction views')
   }
   return {
+    evidence: (ledger: PublicBall[], times: Map<number, Commit>) =>
+      clientEvidence(guests, ledger, times, gap),
     async onBall(seq: number) {
       if (seq === gap.since) {
         await received(guests, seq)
@@ -90,6 +92,8 @@ export async function viewers(origins: string[], tokens: string[], since: number
         ledger.filter((b) => !replayed(b)),
         times,
       )
+      if (!live.passed || !replay.passed)
+        console.error(JSON.stringify({ guestLive: live.report, guestReplay: replay.report }))
       assert(live.passed && replay.passed)
       for (const guest of guests) {
         if (chat) {
@@ -100,7 +104,7 @@ export async function viewers(origins: string[], tokens: string[], since: number
           )
           assert.deepEqual(
             [...messages.values()].sort((a, b) => a - b),
-            Array.from({ length: 281 }, (_, i) => i + 1),
+            Array.from({ length: expectedChatMessages }, (_, i) => i + 1),
           )
         }
         assert(completeSession(guest, since, ledger.at(-1)!.seq, [gap]))

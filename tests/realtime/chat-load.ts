@@ -6,6 +6,11 @@ import type { Cluster } from './cluster.js'
 import type { Fan } from './fan.js'
 import { distribution } from './loopback.js'
 
+// The incident run injects four additional malformed reviews. Both the
+// live and returning readers must see the same exact committed prefix.
+const incident = process.argv.includes('--summary=incident')
+export const expectedChatMessages = incident ? 277 : 281
+
 const endpoint = '/api/matches/demo/chat'
 export async function recoverChat(origin: string, guest: Fan) {
   let position = guest.chat.at(-1)?.message.position ?? 0
@@ -27,6 +32,7 @@ export async function recoverChat(origin: string, guest: Fan) {
 export function chatLoad(c: Cluster, origins: string[], tokens: string[]) {
   const pending: Promise<void>[] = []
   const accepted = new Map<number, { start: number; ack: number; message: ChatMessage }>()
+  let invalid = 0
   let failed = 0,
     blocked = 0,
     timeouts = 0,
@@ -40,7 +46,9 @@ export function chatLoad(c: Cluster, origins: string[], tokens: string[]) {
           ? 'Timeout fixture'
           : i === 2 && round % 7 === 0
             ? 'Slow fixture'
-            : 'Shot ' + n
+            : incident && i === 3 && round % 10 === 0
+              ? 'Invalid fixture'
+              : 'Shot ' + n
     const start = performance.now()
     const response = await fetch(origins[(round + i) % 2] + endpoint, {
       method: 'POST',
@@ -56,6 +64,11 @@ export function chatLoad(c: Cluster, origins: string[], tokens: string[]) {
     if (text === threat) {
       assert.equal(response.status, 422)
       blocked++
+      return
+    }
+    if (text === 'Invalid fixture') {
+      assert.equal(response.status, 503)
+      invalid++
       return
     }
     if (text === 'Timeout fixture') {
@@ -81,9 +94,10 @@ export function chatLoad(c: Cluster, origins: string[], tokens: string[]) {
     },
     async verify() {
       await Promise.all(pending)
+      assert.equal(invalid, incident ? 4 : 0)
       assert.deepEqual(
         { failed, blocked, timeouts, slow, accepted: accepted.size },
-        { failed: 0, blocked: 9, timeouts: 4, slow: 7, accepted: 281 },
+        { failed: 0, blocked: 9, timeouts: 4, slow: 7, accepted: expectedChatMessages },
       )
       const history: ChatMessage[] = []
       for (;;) {
@@ -108,6 +122,7 @@ export function chatLoad(c: Cluster, origins: string[], tokens: string[]) {
       }
       return {
         attempts: pending.length,
+        invalid,
         accepted: accepted.size,
         blocked,
         timeouts,

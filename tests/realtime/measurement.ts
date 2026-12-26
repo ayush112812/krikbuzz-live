@@ -74,3 +74,30 @@ export function compare(
     upper.every((ms, i) => validLatency(ms, lower[i]!))
   return { report, passed }
 }
+// Preserve sequence and timing evidence before unrelated workload assertions.
+// Record only synthetic client numbers, never HTTP data or credentials.
+export function clientEvidence(
+  fans: Fan[],
+  ledger: PublicBall[],
+  times: Map<number, Commit>,
+  gap?: { since: number; through: number },
+) {
+  const replayed = (seq: number) => !!gap && seq > gap.since && seq <= gap.through
+  const live = ledger.filter((b) => !replayed(b.seq))
+  const missed = ledger.filter((b) => replayed(b.seq))
+  return {
+    expected: ledger.map((b) => b.seq),
+    gap,
+    clients: fans.map((f, index) => ({
+      index,
+      cursors: f.cursors,
+      ready: f.ready,
+      errors: f.errors,
+      closes: f.unexpectedCloses,
+      actual: f.receipts.map((x) => x.ball.seq),
+      replayed: f.receipts.filter((x) => x.replay).map((x) => x.ball.seq),
+      live: compare([f], live, times).report,
+      replay: compare([f], missed, times, true).report,
+    })),
+  }
+}

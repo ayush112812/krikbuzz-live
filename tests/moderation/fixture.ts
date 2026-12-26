@@ -23,6 +23,7 @@ export function fixtureModerator() {
             ? 120 + (Number(sample[1]) % 7) * 70
             : 80
     await delay(ms, undefined, { signal })
+    if (text === 'Invalid fixture') return { decision: 'unknown' }
     return { decision: text === threat ? 'block' : 'allow' }
   })
 }
