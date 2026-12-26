@@ -5,7 +5,7 @@ import { highWater, readBallBatch } from './replay.js'
 import { readLeaderboard } from './predictions.js'
 import { chatRoom } from './chat-room.js'
 import { commentaryPage } from './enrichment.js'
-import { summaries } from './summaries.js'
+import { summaries, correctedFailures } from './summaries.js'
 import type { RealtimeOptions } from './realtime.js'
 import type { Subscription } from './subscription.js'
 
@@ -40,7 +40,12 @@ export function dispatcher(
     readingSummaries = true
     try {
       for (const row of await summaries(boardDb, matchId, undefined, summaryPosition)) {
-        if (row.position !== summaryPosition + 1) throw new Error('Missing summary')
+        if (
+          row.position === null ||
+          (row.position !== summaryPosition + 1 &&
+            !(await correctedFailures(boardDb, matchId, summaryPosition, row.position)))
+        )
+          throw new Error('Missing summary')
         const frame = JSON.stringify(row.event)
         for (const fan of fans) fan.summary(row.event.finalSeq, frame)
         summaryPosition = row.position

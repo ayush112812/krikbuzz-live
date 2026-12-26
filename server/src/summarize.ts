@@ -20,9 +20,19 @@ async function main() {
   const provider = selectedGroq(env, env.SUMMARY_MODEL || 'openai/gpt-oss-20b')
   if (!provider) throw new Error()
   const args = process.argv.slice(2)
-  if (args.length && (args.length !== 2 || args[0] !== '--seq' || !/^[1-9]\d{0,8}$/.test(args[1]!)))
+  const [mode, sequence, attempts] = args
+  const retry = mode === '--recover-failed'
+  const rollout = mode === '--live-after'
+  if (
+    args.length &&
+    (args.length !== (retry ? 3 : 2) ||
+      (!retry && !rollout && mode !== '--seq') ||
+      !/^[1-9]\d{0,8}$/.test(sequence!) ||
+      (retry && !/^[1-3]$/.test(attempts!)) ||
+      ((retry || rollout) && env.AI_PROFILE !== 'continuous'))
+  )
     throw new Error()
-  const only = args.length ? Number(args[1]) : undefined
+  const only = args.length && !rollout ? Number(sequence) : undefined
   const settings = summarySettings(provider, env)
   const config = readStorageConfig(env)
   const pool = openPool(config, 1)
@@ -31,11 +41,26 @@ async function main() {
   const stop = new AbortController()
   for (const event of ['SIGINT', 'SIGTERM', 'disconnect']) process.once(event, () => stop.abort())
   try {
-    if (env.AI_PROFILE === 'continuous') settings.afterSeq = await activate(db, 'summary')
+    if (env.AI_PROFILE === 'continuous') {
+      if (args.length) {
+        // Operator modes never create, advance or override the durable boundary.
+        const boundary = await pool.query(
+          "select after_seq from ai_activation where feature='summary'",
+        )
+        if (!boundary.rowCount) throw new Error()
+        settings.afterSeq = Math.max(boundary.rows[0].after_seq, rollout ? Number(sequence) : 0)
+      } else settings.afterSeq = await activate(db, 'summary')
+    }
     await redis.start()
     while (!stop.signal.aborted) {
       try {
-        const status = await runSummary(db, settings, stop.signal, only)
+        const status = await runSummary(
+          db,
+          settings,
+          stop.signal,
+          only,
+          retry ? Number(attempts) : undefined,
+        )
         markProgress()
         if (status !== 'idle' || only) console.info({ summary: status })
         if (status === 'ready' || status === 'failed')

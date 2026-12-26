@@ -51,3 +51,30 @@ test('shows delayed and failed generation without inventing highlights', async (
   await expect(page.getByText(/AI summary unavailable/)).toBeVisible()
   await expect(page.getByRole('list', { name: 'Three highlights' })).toHaveCount(0)
 })
+
+test('a recovered scorecard supersedes a stale failed socket event exactly once', async ({
+  page,
+  play,
+}) => {
+  await play(130)
+  let failed = false
+  await page.routeWebSocket(/\/ws\?/, (socket) => {
+    const upstream = socket.connectToServer()
+    upstream.onMessage((frame) => {
+      const msg = JSON.parse(String(frame))
+      if (msg.type === 'innings_summary') {
+        failed = true
+        socket.send(JSON.stringify({ ...msg, status: 'failed', summary: null, highlights: null }))
+      } else socket.send(frame)
+    })
+  })
+  await page.goto('/')
+  await expect(page.getByLabel('Match connection')).toHaveText('Live')
+  await play(1, 'summary')
+  await expect.poll(() => failed, { timeout: 9000 }).toBe(true)
+  await page.getByText('Innings recaps').click()
+  const list = page.getByRole('list', { name: 'Three highlights' })
+  await expect(list).toHaveCount(1)
+  await expect(list.getByRole('listitem')).toHaveCount(3)
+  await expect(page.getByText(/AI summary unavailable/)).toHaveCount(0)
+})

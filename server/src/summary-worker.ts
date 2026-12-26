@@ -96,10 +96,28 @@ export function claimSummary(
   settings: Settings,
   only?: number,
   history = false,
+  expectedFailures?: number,
 ) {
+  const retry = expectedFailures !== undefined
+  if (
+    retry &&
+    (!only ||
+      !history ||
+      settings.afterSeq === undefined ||
+      !Number.isInteger(expectedFailures) ||
+      expectedFailures < 1 ||
+      expectedFailures > 3)
+  )
+    throw new Error('Invalid recovery selection')
   return matchTransaction(db, async (tx) => {
     const live = sql`(created_at >= now()-interval '1 hour' and final_seq in
  (select final_seq from innings_summaries where match_id='demo' order by final_seq desc limit 8))`
+    if (only !== undefined && settings.afterSeq !== undefined) {
+      const eligible = await tx.execute(
+        sql`select 1 from ai_activation where feature='summary' and after_seq<${only}`,
+      )
+      if (!eligible.rowCount || only <= settings.afterSeq) return { kind: 'idle' as const }
+    }
     if (history) {
       const lag = await tx.execute(sql`select 1 from balls where match_id='demo'
  and seq>(select greatest(latest_seq-24,coalesce((select after_seq from ai_activation where feature='commentary'),latest_seq)) from matches where id='demo')
@@ -115,7 +133,11 @@ export function claimSummary(
           only === undefined
             ? sql`final_seq>${settings.afterSeq ?? 0} and ${history ? sql`not ${live}` : settings.afterSeq === undefined ? sql`(${live} or status='processing')` : live}`
             : key(only),
-          sql`status in ('pending','processing') and available_at<=now()`,
+          retry
+            ? sql`status='failed' and attempts=${expectedFailures} and owner is null and position is not null
+            and summary is null and highlights is null and available_at<=now()
+            and not exists (select 1 from summary_retry where match_id='demo' and final_seq=${only})`
+            : sql`status in ('pending','processing') and available_at<=now()`,
         ),
       )
       .orderBy(history ? jobs.finalSeq : desc(jobs.finalSeq))
@@ -123,7 +145,7 @@ export function claimSummary(
       .for('update', { skipLocked: true })
     if (!job) return { kind: 'idle' as const }
     const { gameId, innings, finalSeq: seq } = job
-    if (job.attempts >= 3) {
+    if (!retry && job.attempts >= 3) {
       await terminal(tx, seq)
       return { kind: 'failed' as const }
     }
@@ -161,29 +183,36 @@ export function claimSummary(
         throw new Error('Wrong game')
       proposal = summaryPrompt(card, verifyCard(card, rows))
     } catch {
+      if (retry) return { kind: 'ineligible' as const }
       await terminal(tx, seq)
       return { kind: 'failed' as const }
     }
     const call = prepare(settings.provider, proposal.prompt)
     const denied = await reserve(tx, call, settings.budget, history)
     if (denied) {
+      if (retry) return { kind: 'limited' as const, denied }
       await tx
         .update(jobs)
         .set({ owner: null, status: 'pending', availableAt: sql`now()+interval '1 minute'` })
         .where(key(seq))
       return { kind: 'limited' as const, denied }
     }
+    // Reserve first. A denied request consumes neither the one-shot approval
+    // nor another attempt. Keep the original failure visible during inference.
+    if (retry)
+      await tx.execute(sql`insert into summary_retry(match_id,final_seq,previous_attempts,previous_position,request_id)
+      values('demo',${seq},${job.attempts},${job.position},${call.id})`)
     const attempt = job.attempts + 1
     await tx
       .update(jobs)
       .set({
-        status: 'processing',
+        status: retry ? 'failed' : 'processing',
         attempts: attempt,
         owner: call.id,
         availableAt: sql`clock_timestamp()+interval '30 seconds'`,
       })
       .where(key(seq))
-    return { kind: 'claimed' as const, seq, attempt, call, validate: proposal.validate }
+    return { kind: 'claimed' as const, seq, retry, attempt, call, validate: proposal.validate }
   })
 }
 
@@ -212,6 +241,10 @@ export async function finishSummary(db: NodePgDatabase, job: Claim, signal: Abor
       await terminal(tx, seq, result.value)
       return 'ready'
     }
+    if (job.retry) {
+      await tx.update(jobs).set({ owner: null }).where(key(seq))
+      return 'failed'
+    }
     if (result.error.permanent || attempt >= 3) {
       await terminal(tx, seq)
       return 'failed'
@@ -233,6 +266,7 @@ export async function runSummary(
   settings: Settings,
   stop: AbortSignal,
   only?: number,
+  expectedFailures?: number,
 ) {
   stop.throwIfAborted()
   let job = await claimSummary(
@@ -240,6 +274,7 @@ export async function runSummary(
     settings,
     only,
     only !== undefined && settings.afterSeq !== undefined,
+    expectedFailures,
   )
   if (only === undefined && job.kind === 'idle' && settings.afterSeq !== undefined)
     job = await claimSummary(db, settings, only, true)

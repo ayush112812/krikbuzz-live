@@ -27,8 +27,8 @@ try {
  const pool=openPool(readStorageConfig(process.env))
  const db=drizzle(pool)
  try{
- for(let i=0;i<360;i++){
- if((await pool.query('select innings from matches')).rows[0].innings===2)break
+ for(let i=0;i<720;i++){
+ if((await pool.query('select current_game_id from matches')).rows[0].current_game_id===2)break
  await pool.query("update matches set next_due_at=clock_timestamp() where id='demo'")
  await advanceMatch(db,'demo','auto')
  }
@@ -37,6 +37,42 @@ try {
     )
     const prior = latest()
     assert(prior > 0)
+    assert.equal(sql('select count(*) from innings_summaries'), '2')
+    // This disposable stack starts with one terminal fixture and one normal job.
+    // Exercise the production role, network restrictions, CLI and one-shot guard.
+    const seq = sql(
+      "with changed as (update innings_summaries set status='failed',attempts=2,position=1 where innings=1 returning final_seq) select final_seq from changed",
+    )
+    assert.match(seq, /^[1-9]\d*$/)
+    compose('up', '-d', '--no-build', '--wait', 'redis', 'provider')
+    const retry = () =>
+      compose(
+        'run',
+        '--rm',
+        '--no-deps',
+        '-T',
+        'summary',
+        'node',
+        'server/dist/summarize.js',
+        '--recover-failed',
+        seq,
+        '2',
+      )
+    assert.equal(sql('select count(*) from summary_retry'), '0')
+    assert.match(retry(), /ready/)
+    assert.throws(retry, /Compose failed during run/)
+    assert.equal(
+      sql(
+        "select count(*) from summary_retry join ai_requests on id=request_id where recovery and outcome='ok'",
+      ),
+      '1',
+    )
+    assert.equal(
+      sql(
+        "select count(*) from innings_summaries where status='ready' and position=2 and attempts=3",
+      ),
+      '1',
+    )
     compose(
       'up',
       '-d',
@@ -49,7 +85,12 @@ try {
       'commentary',
       'summary',
     )
-    await until(() => sql('select status from innings_summaries') === 'ready')
+    await until(
+      () =>
+        sql(
+          "select count(*) from innings_summaries where status='ready' and jsonb_array_length(highlights)=3",
+        ) === '2',
+    )
     assert.equal(ready(), 0)
     compose('up', '-d', '--no-build', '--wait', '--wait-timeout', '90')
     const ca = run(['exec', '-T', 'caddy', 'cat', '/data/caddy/pki/authorities/local/root.crt'])

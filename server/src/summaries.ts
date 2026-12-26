@@ -57,6 +57,22 @@ export async function summaries(
     return { event, position: job.position }
   })
 }
+// A correction moves a failed job to a new commit position. Only skip an
+// old slot if a durable retry AND a later successful publication prove it.
+export async function correctedFailures(
+  db: NodePgDatabase,
+  id: string,
+  after: number,
+  before: number,
+) {
+  if (before <= after + 1) return false
+  const result = await db.execute(sql`select r.previous_position from summary_retry r
+    join innings_summaries s using(match_id,final_seq)
+    where r.match_id=${id} and r.previous_position>${after} and r.previous_position<${before}
+    and s.status='ready' and s.position>r.previous_position`)
+  return result.rowCount === before - after - 1
+}
+
 const query = z.strictObject({
   before: z
     .string()

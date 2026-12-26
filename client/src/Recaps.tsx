@@ -65,8 +65,13 @@ export function Recaps({
       clearInterval(timer)
     }
   }, [active, gameId, innings, connection, before, reload, update])
+  // A recovered recap may arrive over HTTP after a socket saw the old
+  // failure but missed its correction. Ready rows are immutable.
   const merged = page.map((s) =>
-    s.finalSeq === update?.finalSeq && s.gameId === update.gameId && s.innings === update.innings
+    s.status !== 'ready' &&
+    s.finalSeq === update?.finalSeq &&
+    s.gameId === update.gameId &&
+    s.innings === update.innings
       ? update
       : s,
   )
