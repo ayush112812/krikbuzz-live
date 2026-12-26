@@ -1,4 +1,18 @@
-# Local verification
+# Verification
+
+## External delivery observer
+
+Use [the read-only observer](tests/production/observe.mjs) only with authorization for the target. The local WS50, distributed and production rehearsal commands create fixtures or manipulate isolated services. Never use them on a deployed service.
+
+On Node 24 after `npm.cmd ci`, run `npm.cmd run build:shared` and `node --test tests/production/observe.test.mjs`. Those tests use synthetic timestamps and receipts with no network. The observer module has no default target or automatic run. Import `observe` on the external machine and call `await observe(origin, readClock)` once, with an HTTPS origin without a trailing slash. Supply an independent, bounded, authenticated time reader. For example, over an already verified persistent SSH channel, send one line and read one freshly sampled Unix millisecond timestamp from the database host per call. Return the number from the async function. Do not cache replies or use an unsolicited stream. Keep credentials and operator connection settings outside the checkout.
+
+The observer reads the demo watermark and delivery history over HTTPS and opens 50 WSS connections with normal TLS validation. Only the server's ready marker ends replay. A new HTTP watermark after all 50 are ready starts the stable sample. After at least 120 deliveries the observer looks for a late chase, disconnects ten clients for at least 15 seconds and aims to span a natural rollover. It checks each saved cursor against the offline HTTP watermark and requires a subsequent live ball after replay. It compares each viewer separately with committed history through a fixed endpoint. Commentary may finish after a ball. Immutable fields must agree. Check hub registration times and pool samples independently on the server.
+
+Receipt time is taken at callback entry using a monotonic clock. A host time sample between local send and receive bounds the offset even on an asymmetric network. Every four seconds the observer takes a new sample. It intersects the bracketing intervals with a 1 ms allowance plus 1 ms per second of relative drift. This assumes no clock step and drift within that allowance. Missing, inconsistent or distant brackets make receipts uncertain. PostgreSQL floors creation time to milliseconds after the row lock and before commit. The lower bound applies to creation, while the upper bound also conservatively covers commit to receipt. Exact commit latency is unavailable. Never subtract estimated network time from a receipt.
+
+Inspect the returned report. Require 50 clients, at least 6,000 stable live receipts, complete ordered recovery for ten clients, both hubs serving traffic, and zero invalid frames, gaps, losses, duplicates, inversions, mismatches, unexpected closes or errors. Check the stable sample separately from all live receipts, excluding replays from latency. Require no uncertain timings, every upper bound below 1,000 ms, and positive persisted intervals at most 3,000 ms. Check that the intended game and innings transitions occurred. Medians average the two middle values for even samples. p95 and p99 use nearest rank.
+
+## Local verification
 
 Use Node.js 24 and run `npm.cmd ci` from the repository root. Run the following in PowerShell.
 
