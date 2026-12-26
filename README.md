@@ -4,7 +4,9 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 ## Project status
 
-The local simulator plays continuous T20 games. Guests can follow the live scorecard, ball-by-ball feed and leaderboard. Signed-in fans and admins can predict the next over. The full delivery history is available over HTTP. Guests can read fan chat. Sending requires a signed-in account and a configured moderator. A separate worker can add commentary to existing deliveries. Guests can use Ask the Match with a configured planner. Broader accuracy and sustained capacity remain unverified. A separate worker can generate innings recaps. Offline reload and a public demo are still pending.
+Open the [live match](https://krikbuzz.in) or check [API health](https://krikbuzz.in/api/health). Guests can follow the simulated T20 scorecard, ball-by-ball feed, leaderboard and chat history. Guests can also use Ask the Match. Sign up as a fan to predict the next over. The full delivery history is available over HTTP.
+
+**Launch limitation.** Both first-game recaps failed. A Groq 20B configuration error triggered a persistent model cooldown that also prevents new chat messages. The last send returned 503 without being stored. Granite commentary, Groq 120B questions, scoring and replay continued. See [public verification](TESTING.md#public-launch) for coverage and limits. An already open page can reconnect. Offline reload is still pending.
 
 ## Run locally
 
@@ -40,7 +42,7 @@ By default, restarting the local API invalidates tokens. To keep sessions valid 
 
 See [operations](OPERATIONS.md) for the isolated rehearsal, safe release preparation, host setup, backups and recovery. With Docker running and the browser installed, use `npm.cmd run test:production` for the loopback HTTPS and WSS check. It builds the locked workspaces and runs compiled code behind Caddy with two API processes, a simulator with a warm standby, one publisher, PostgreSQL and Redis. The separate local and public overlays keep public ports and public certificates out of rehearsal.
 
-Guest access needs no account. The base production definition disables inference and chat moderation. A separate [AI overlay](OPERATIONS.md#production-ai-activation) requires spending approval and private runtime files. Run `npm.cmd run test:production-ai` for the isolated mock rehearsal. Chat shows previous messages in read-only mode. The owner verified individual Groq requests locally. No public URL or production inference has been verified.
+Guest access needs no account. The base production definition disables inference and shows previous chat messages in read-only mode. A separate [AI overlay](OPERATIONS.md#production-ai-activation) requires spending approval and private runtime files. Run `npm.cmd run test:production-ai` for the isolated mock rehearsal.
 
 ## Follow the demo
 
@@ -127,6 +129,8 @@ The development profile stays restrictive. The continuous profile uses provider,
 The owner completed a [paired comparison](TESTING.md#owner-comparison-and-selected-routes) and [120-delivery Granite run](TESTING.md#owner-run-granite-endurance). The [opt-in profile](ops/ai-profile.example) uses Granite to select a delivery-specific line from verified choices, Groq 120B for questions and Groq 20B for moderation and innings recaps. The Groq free limits fall short of the [planned workload](OPERATIONS.md#capacity-and-spending-gates). Production inference stays off by default. Only mock runs belong in routine verification.
 
 ## AI usage
+
+Codex implemented the external read-only observer and helped activate and verify the deployed release. A clock check found over six seconds of skew between the client and host. The observer brackets host time for each receipt and keeps replay out of live latency. Public checks also exposed two failed recaps and inconsistent moderation of fictional insults. The deployed validation rules and model routes were left intact.
 
 Codex recorded the owner's Granite endurance results, reproduced an em dash decoding error in PowerShell and fixed report capture. Mocked tests checked a late selection through storage and replay, browser rendering and full-day reservation accounting. The model chooses between server-written lines. Six tokens was the average size of the JSON choice in the owner run.
 

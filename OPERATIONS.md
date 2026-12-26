@@ -1,6 +1,6 @@
 # Single-host operations
 
-The production stack targets Ubuntu 24.04 LTS with Docker Engine, the [Compose v2 or v5 plugin](https://docs.docker.com/compose/intro/history/) and DNS pointing to Caddy. Two hubs share one machine. Losing that host stops every service. No public endpoint or deployed load result has been verified.
+The production stack targets Ubuntu 24.04 LTS with Docker Engine, the [Compose v2 or v5 plugin](https://docs.docker.com/compose/intro/history/) and DNS pointing to Caddy. Two hubs share one machine. Losing that host stops every service. See the [public verification results](TESTING.md#public-launch) for the observed scope and outstanding failures.
 
 ## Rehearse on a development machine
 
@@ -297,6 +297,17 @@ Inspect structured inference records for model, feature, latency, reservation, k
 
 ## Monitor and recover
 
+### Daily checks during continuous play
+
+1. Check public health, readiness and advancing `demo` sequences from outside the host. Check both hubs, both simulators, the publisher, storage and both generation workers. Compare the maximum interval between successive stored balls with 3,000 ms, including transitions. Inspect hub status samples for database waiters, slow clients and Redis disconnects. Check disk, memory, swap, restart counts and clock synchronization. A daily check supplements frequent progress checks.
+2. Read `kb run --rm --no-deps -T tools node server/dist/ai-status.js`. Compare ready commentary with deliveries and ready recaps with completed innings. Track pending age, terminal jobs, retries, unknown usage and provider cooldowns separately. Look for rising latency or a shrinking daily request allowance. The recap cap counts individual attempts, including rejected answers. A healthy worker can still have failed jobs.
+3. Reconcile the last 24 hours of ledger estimates with actual account usage, provider reset times, monthly headroom and dashboard alerts. Include unrelated usage. Check the first unknown charge or rate error immediately. Keep ceilings fixed. A credential or configuration stop needs a reviewed operator fix. Never reset a boundary or clear the ledger to restart inference.
+4. Take and verify a fresh encrypted off-host snapshot. Retain earlier known-good copies. Record the release, capture time, sequence and checksums separately. This procedure creates no schedules.
+
+### Pause inference or end the review
+
+Use the original project, verified images and protected base settings. Where opt-in fields are separate, pass the second protected environment file to the AI wrapper **after** the base file. Keep the base wrapper independent. Check both with `config --quiet`. For a single generation failure, stop just the affected worker if necessary. For a full pause, including at the end of the authorized review on 31 January 2027, stop both workers and follow the rolling base-hub rollback above. Check readiness after **each** hub before replacing the next. Confirm chat is read-only, Ask is unavailable and new ledger reservations cease once in-flight calls drain. Verify the public score and replay continue for at least one minute. Securely retain the opt-in files outside the release for recovery. Require fresh authorization before resuming. No timed shutoff is installed.
+
 - Check `kb ps`, `kb stats --no-stream`, `df -h` and `sudo docker system df`. Keep space for database growth, WAL, Redis append-only rewrites, a restore, old release images and logs. Monitor both free bytes and inodes. At 2.5 seconds per ball the history grows by about 34,560 deliveries daily. Measure actual database size with `SELECT pg_size_pretty(pg_database_size(current_database()));` and forecast from the daily change.
 - Review recent logs privately with `kb logs --since 10m --tail 100 simulator simulator-standby publisher api-a api-b caddy`. The local log driver rotates three 10 MB files per service. Look for delayed ticks, retry counts, pool timeouts, disconnected subscriptions, slow readers and publication lag. HTTP health measures only the responding process. Readiness includes PostgreSQL and Redis. A 503 during Redis loss is intentional.
 - Check the committed cursor and age every few seconds. Alert on gaps over three seconds and a growing publication backlog. Review pending commentary before enabling any inference. Run the query below with `kb exec -T postgres psql -X -U postgres -d krikbuzz`. The worker health checks watch progress in tmpfs and can lag a short stall. Health status alone does not restart a hung process or page an operator.
@@ -313,6 +324,10 @@ FROM matches m WHERE id = 'demo';
 ```
 
 ## Backup, restore and rollback
+
+During live play, counts from two wall-clock reads can diverge. Start a read-only repeatable-read PostgreSQL transaction, set UTC, export the snapshot with `pg_export_snapshot()` and collect the migration hashes, trigger, counts, scorecard, sequence, chat positions, queue states, activation boundaries and accounting totals in that transaction. In a second connection to the same database stream `pg_dump -Fc --no-owner --no-acl --snapshot="$SNAPSHOT"` to the verified recipient. Keep the exporter open through the dump and close it promptly. Bound transaction and lock waits. A broken pipeline invalidates the capture.
+
+Use new owner-only destinations. Encrypt base settings, opt-in settings, limits and each provider file separately. Verify remote and local ciphertext digests against a manifest pinned at capture before decrypting. Keep the private key off the server. Stream the dump into a fresh isolated database with matching roles and compare to the exported snapshot. Confirm the runtime role can read and roll back a change there. Keep the original seed backup separate. Check space and memory before each restore as the ledger and delivery history grow. The encryption and recovery tools are operator-specific. The following GPG example is an alternative for a separately verified recipient.
 
 Use a restricted directory outside the build context. Take a consistent logical dump at least daily and before each migration. The backup contains private account and chat records. In Bash, with a verified encryption recipient and recovery key held separately, use the following example. Verify each exit code and the encrypted copy before treating the backup as available.
 
