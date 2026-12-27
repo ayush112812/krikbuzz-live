@@ -96,6 +96,19 @@ it('lets a waiting duplicate commit after rollback of the first pick', async () 
   expect(await match.db.select().from(predictions)).toHaveLength(1)
 })
 
+it('rejects committed repeats without waiting for the writer, preserving window checks', async () => {
+  await start()
+  expect(await pick(1)).toMatchObject({ status: 'pending' })
+  await match.db.transaction(async (tx) => {
+    await tx.execute(sql`select id from matches where id = 'demo' for update`)
+    expect(await pick(1, 1, '11+')).toBe('duplicate')
+    expect(await pick(1, 1, '0-5', 2)).toBe('closed')
+  })
+  await play(1)
+  expect(await pick(1)).toBe('closed')
+  expect(await match.db.select().from(predictions)).toMatchObject([{ bucket: '0-5' }])
+})
+
 it('makes progress through settlement while two full pools continuously submit picks', async () => {
   await start(1, 60)
   const a = match.connect()
@@ -106,7 +119,7 @@ it('makes progress through settlement while two full pools continuously submit p
   let requests = 0
   let accepted = 0
   const stop = new AbortController()
-  const ticks: { at: number; requests: number; seq: number }[] = []
+  const ticks: { at: number; persisted: number; requests: number; seq: number }[] = []
   let failures = 0
   let over = 1
   async function stream(i: number) {
@@ -123,18 +136,32 @@ it('makes progress through settlement while two full pools continuously submit p
   const deadline = setTimeout(() => stop.abort(), 24000)
   try {
     await expect.poll(() => accepted, { interval: 10 }).toBeGreaterThanOrEqual(12)
-    await runSimulator(async () => {
-      const step = await advanceMatch(match.db, 'demo', 'auto').catch((error: unknown) => {
-        failures++
-        throw error
-      })
-      if (step.kind === 'committed') {
-        ticks.push({ at: performance.now(), requests, seq: step.seq })
-        over = 2
-        if (step.seq === 7) stop.abort()
-      }
-      return step
-    }, stop.signal)
+    await runSimulator(
+      async () => {
+        const step = await advanceMatch(match.db, 'demo', 'auto').catch((error: unknown) => {
+          failures++
+          const cause = error instanceof Error && error.cause ? error.cause : error
+          const code = cause instanceof Error && 'code' in cause ? String(cause.code) : ''
+          console.log(
+            JSON.stringify({ writerError: /^[A-Z0-9]{5}$/.test(code) ? code : 'unknown' }),
+          )
+          throw error
+        })
+        if (step.kind === 'committed') {
+          ticks.push({
+            at: performance.now(),
+            persisted: step.at.getTime(),
+            requests,
+            seq: step.seq,
+          })
+          over = 2
+          if (step.seq === 7) stop.abort()
+        }
+        return step
+      },
+      stop.signal,
+      { trace: true },
+    )
   } finally {
     clearTimeout(deadline)
     stop.abort()
@@ -142,12 +169,15 @@ it('makes progress through settlement while two full pools continuously submit p
     await Promise.all([a.end(), b.end()])
     expect(results.map((r) => r.status)).toEqual(Array(6).fill('fulfilled'))
   }
+  // Report both clocks before checking retries. COMMIT acknowledgement can lag the stored ball.
+  const intervals = ticks.slice(1).map((tick, i) => tick.at - ticks[i]!.at)
+  const persisted = ticks.slice(1).map((tick, i) => tick.persisted - ticks[i]!.persisted)
+  console.log(JSON.stringify({ requests, accepted, failures, intervals, persisted }))
   expect(failures).toBe(0)
   expect(ticks.map((t) => t.seq)).toEqual([1, 2, 3, 4, 5, 6, 7])
-  const intervals = ticks.slice(1).map((tick, i) => tick.at - ticks[i]!.at)
-  console.log(JSON.stringify({ requests, accepted, maxGapMs: Math.max(...intervals) }))
   for (const [i, tick] of ticks.slice(1).entries()) {
     expect(intervals[i]!).toBeLessThanOrEqual(3000)
+    expect(persisted[i]!).toBeLessThanOrEqual(3000)
     expect(tick.requests).toBeGreaterThan(ticks[i]!.requests)
   }
   const rows = await match.db.select().from(predictions)

@@ -24,22 +24,37 @@ export async function submitPrediction(
   expectedGame?: number,
 ) {
   return matchTransaction(db, async (tx) => {
-    // Keep the writer in the same exclusive queue. Continuous shared readers
-    // can starve it. READ COMMITTED returns the new row if a tick won the lock.
-    const [state] = await tx
-      .select({
-        gameId: matches.currentGameId,
-        status: matches.status,
-        innings: matches.innings,
-        legalBalls: matches.legalBalls,
-        overStarted: matches.overStarted,
-        wickets: matches.wickets,
-        runs: matches.runs,
-        target: matches.target,
-      })
+    const fields = {
+      gameId: matches.currentGameId,
+      status: matches.status,
+      innings: matches.innings,
+      legalBalls: matches.legalBalls,
+      overStarted: matches.overStarted,
+      wickets: matches.wickets,
+      runs: matches.runs,
+      target: matches.target,
+    }
+    // A committed pick cannot be replaced. Reject repeats from one consistent
+    // snapshot without making every repeat queue ahead of the delivery writer.
+    const [existing] = await tx
+      .select(fields)
       .from(matches)
+      .innerJoin(
+        predictions,
+        and(
+          eq(predictions.matchId, matches.id),
+          eq(predictions.gameId, matches.currentGameId),
+          eq(predictions.userId, userId),
+          eq(predictions.innings, pick.innings),
+          eq(predictions.over, pick.over),
+        ),
+      )
       .where(eq(matches.id, matchId))
-      .for('update')
+    // Only a locked, fresh read can admit a pick. READ COMMITTED sees a tick
+    // that won the lock, and the unique constraint handles concurrent picks.
+    const state =
+      existing ??
+      (await tx.select(fields).from(matches).where(eq(matches.id, matchId)).for('update'))[0]
     if (!state) return 'missing'
     const { innings, gameId, target } = state
     if (innings !== 1 && innings !== 2) throw new Error('Invalid match innings')
@@ -55,6 +70,7 @@ export async function submitPrediction(
       (expectedGame !== undefined && expectedGame !== gameId)
     )
       return 'closed'
+    if (existing) return 'duplicate'
 
     const [created] = await tx
       .insert(predictions)

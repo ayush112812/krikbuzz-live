@@ -169,7 +169,9 @@ Ten wickets or 120 legal balls close an innings. The first card is retained whil
 
 ## Predictions and standings
 
-The snapshot and the submission transaction use the same `predictionWindow`. After authentication, the server locks the same match row as the writer with `FOR UPDATE`. The returned counters include any earlier committed delivery. The first attempt sets `over_started` even on a wide or no-ball. A prepared innings opens over 1 and there is no following over during over 20. The optional `X-Game-Id` pins a request across rollover because the three JSON fields alone can repeat. The composite primary key resolves duplicate submissions on different hubs without overwriting a pick.
+The snapshot and the submission transaction use the same `predictionWindow`. After authentication, one read joins the current game to an existing pick for that fan, innings and over. It can only reject a repeat. This costs an extra read for a new pick and keeps committed repeats out of the writer's lock queue.
+
+Every potential insert locks the same match row as the writer with `FOR UPDATE` and checks the window on the fresh row. The returned counters include any earlier committed delivery. The first attempt sets `over_started` even on a wide or no-ball. A prepared innings opens over 1 and there is no following over during over 20. The optional `X-Game-Id` pins a request across rollover because the three JSON fields alone can repeat. The composite primary key resolves duplicate submissions on different hubs without overwriting a pick.
 
 This serializes different fans. Shared row locks allowed parallel picks in short bursts, but under continuous submissions the writer repeatedly waited for readers and missed its deadline. Keeping both paths in the exclusive queue protects the cutoff and lets the writer progress. No transaction upgrades its match lock.
 
