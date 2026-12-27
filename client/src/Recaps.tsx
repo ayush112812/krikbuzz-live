@@ -1,13 +1,109 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { summaryPage, type InningsSummary } from '@krikbuzz/shared'
+import { summaryPage, type InningsSummary, type PublicBall } from '@krikbuzz/shared'
+import { deliveryLabel } from './over.js'
 
 const labels = {
   pending: 'AI summary pending',
   delayed: 'AI summary delayed. Waiting for the service.',
   failed: 'AI summary unavailable. The final score is recorded.',
 }
+
+function Claims({ recap, recent }: { recap: InningsSummary; recent: PublicBall[] }) {
+  function delivery(seq: number) {
+    const ball = recent.find(
+      (b) =>
+        b.matchId === recap.matchId &&
+        b.gameId === recap.gameId &&
+        b.innings === recap.innings &&
+        b.seq === seq,
+    )
+    if (!ball) return null
+    return ' · ' + deliveryLabel(ball) + (ball.isLegal ? '' : ' (extra delivery)')
+  }
+  const evidence = useRef<HTMLDetailsElement>(null)
+  function reveal(index: number) {
+    const panel = evidence.current!
+    panel.open = true
+    // Resolve inside this innings, even when two claims share a sequence range.
+    const row = panel.querySelectorAll<HTMLElement>('[role="group"]')[index]!
+    row.focus({ preventScroll: true })
+    row.scrollIntoView({ block: 'center' })
+  }
+  return (
+    <>
+      {recap.status === 'ready' ? (
+        <>
+          <p className="mb-2 font-semibold text-emerald-800">AI summary</p>
+          <p>{recap.summary}</p>
+          <h4 className="mt-3 font-bold">Three highlights</h4>
+          <ol aria-label="Three highlights" className="highlights list-decimal pl-5">
+            {recap.highlights.map((h, i) => (
+              <li key={h.text}>
+                <div className="flex items-center justify-between gap-2">
+                  <span>{h.text}</span>
+                  <button
+                    className="size-11 shrink-0 text-emerald-800"
+                    aria-label={'Evidence for highlight ' + (i + 1)}
+                    onClick={() => reveal(i)}
+                  >
+                    <svg
+                      aria-hidden="true"
+                      className="mx-auto"
+                      width="20"
+                      height="20"
+                      viewBox="0 0 24 24"
+                      fill="none"
+                      stroke="currentColor"
+                      strokeWidth="2"
+                      strokeLinecap="round"
+                    >
+                      <circle cx="10" cy="10" r="7" />
+                      <path d="m15 15 6 6M7 9h6m-6 3h4" />
+                    </svg>
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ol>
+        </>
+      ) : (
+        <p role="status">{labels[recap.status]}</p>
+      )}
+      <details ref={evidence} className="text-sm">
+        <summary>Delivery evidence</summary>
+        <div className="proof">
+          <h4 className="font-bold">
+            Game {recap.gameId} · Innings {recap.innings}
+          </h4>
+          <p>
+            Final delivery <b>#{recap.finalSeq}</b>
+            {delivery(recap.finalSeq)}
+          </p>
+          {recap.highlights?.map((h, i) => (
+            <div key={h.text} role="group" aria-label={'Highlight ' + (i + 1)} tabIndex={-1}>
+              <p className="font-semibold">
+                Highlight {i + 1} · {h.from === h.through ? 'Delivery' : 'Deliveries reviewed'}
+              </p>
+              <p>{h.text}</p>
+              <b>#{h.from}</b>
+              {h.through === h.from && delivery(h.from)}
+              {h.through !== h.from && (
+                <>
+                  –<wbr />
+                  <b>#{h.through}</b>
+                </>
+              )}
+            </div>
+          ))}
+        </div>
+      </details>
+    </>
+  )
+}
+
 export function Recaps({
   connection,
+  recent,
   gameId,
   innings,
   update,
@@ -16,6 +112,7 @@ export function Recaps({
   visible: shown,
 }: {
   connection: number
+  recent: PublicBall[]
   gameId: number
   innings: number
   update: InningsSummary | null
@@ -124,35 +221,7 @@ export function Recaps({
         <h3 className="my-1 text-base font-bold">
           {s.battingTeam} {s.runs}/{s.wickets} · {s.overs} ov
         </h3>
-        {s.status === 'ready' ? (
-          <>
-            <p className="mb-2 font-semibold text-emerald-800">AI summary</p>
-            <p>{s.summary}</p>
-            <h4 className="mt-3 font-bold">Three highlights</h4>
-            <ol aria-label="Three highlights" className="highlights list-decimal pl-5">
-              {s.highlights.map((h) => (
-                <li key={h.text}>{h.text}</li>
-              ))}
-            </ol>
-          </>
-        ) : (
-          <p role="status">{labels[s.status]}</p>
-        )}
-        <details className="text-sm">
-          <summary>Delivery evidence</summary>
-          <p>
-            Final ball <b className="whitespace-nowrap">#{s.finalSeq}</b>
-          </p>
-          {s.highlights?.map((h, i) => (
-            <p key={h.text}>
-              Highlight {i + 1}{' '}
-              <b className="whitespace-nowrap">
-                #{h.from}
-                {h.through !== h.from ? '–#' + h.through : ''}
-              </b>
-            </p>
-          ))}
-        </details>
+        <Claims recap={s} recent={recent} />
       </article>
     )
   }

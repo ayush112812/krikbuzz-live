@@ -7,9 +7,9 @@ import { healthResponse } from '@krikbuzz/shared'
 import './styles.css'
 
 const states = {
-  checking: { title: 'Checking server…', dot: 'bg-amber-500' },
-  online: { title: 'Server online', dot: 'bg-lime-300' },
-  failed: { title: 'Server unavailable', dot: 'bg-orange-300' },
+  checking: { title: 'Checking API…', dot: 'bg-amber-600' },
+  online: { title: 'API responding', dot: 'bg-emerald-700' },
+  failed: { title: 'API check failed', dot: 'bg-orange-700' },
 }
 
 function Health() {
@@ -39,14 +39,15 @@ function Health() {
 
   return (
     <details
-      className="bg-slate-50 px-5 text-sm text-slate-700 sm:px-9"
+      className="pb-3 text-sm text-slate-600"
       onToggle={(event) => {
         setOpen(event.currentTarget.open)
         setStatus('checking')
       }}
     >
-      <summary className="cursor-pointer py-3.5 font-semibold">Server diagnostics</summary>
-      <div className="flex items-center justify-between gap-4">
+      <summary className="min-h-11 cursor-pointer py-3 font-semibold">Connection details</summary>
+      <p>This checks the HTTP API only. Match status shows whether the live feed has caught up.</p>
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
         <p role="status" aria-atomic="true" className="flex items-center gap-2">
           <span className={'size-2 rounded-full ' + state.dot} />
           {state.title}
@@ -57,7 +58,7 @@ function Health() {
           disabled={status === 'checking'}
           onClick={() => setStatus('checking')}
         >
-          {status === 'failed' ? 'Retry' : status === 'online' ? 'Check again' : 'Checking…'}
+          {status === 'checking' ? 'Checking…' : 'Check API again'}
         </button>
       </div>
     </details>

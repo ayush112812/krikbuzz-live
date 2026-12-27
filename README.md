@@ -7,12 +7,12 @@
 ## Try it as a guest
 
 1. **Live** shows the score, legal overs, run rate and latest ball. Scroll back to freeze the feed while the score advances. Return to the top or select **Show latest**. The sixth legal ball has label `0.6` in over one and completes `1.0` overs.
-2. **Scorecard** shows batting, dismissals, extras and bowling for each available innings. Open **Previous games** under innings recaps to compare results and inspect delivery evidence.
+2. **Scorecard** shows batting, dismissals, extras and bowling for each available innings. Open **Previous games** under innings recaps to compare results. In the local build, select the magnifier beside a highlight to focus its claim and exact IDs in **Delivery evidence**. A range covers the deliveries reviewed and can include balls faced by other batters.
 3. **Predict** shows the open over and live standings. Sign in before choosing a bucket. Even a first wide locks that over.
 4. **Chat** shows recent match messages. Posting requires a signed-in account and an available moderator.
 5. **Ask** accepts a typed question such as “Who is the top scorer?” Check the answer's game and sequence against the scorecard. Provider availability and usage limits apply even to guests.
 
-**Offline demo.** Use a normal browser profile and visit online during a chase. Wait for **Available offline**, note the target and both scores, then close the tab. Disconnect, reopen the same address and reload. Compare both innings and the saved time. Reconnect after an over and watch the match return to Live. The last completed save can trail the screen. The app never queues offline submissions.
+**Offline demo.** Use a normal browser profile and visit online during a chase. Wait for **Scorecard available offline** (**Available offline** on the earlier release), note the target and both scores, then close the tab. Disconnect, reopen the same address and reload. Compare both innings and the saved time. Reconnect after an over and watch the match return to Live. The last completed save can trail the screen. The app never queues offline submissions.
 
 For an upgrade, revisit online, close all tabs and installed windows for this site, leave the browser running briefly, then reopen online before repeating the offline check. Immediate shutdown delayed activation in testing. Keep the same profile and leave site data and unrelated caches intact. Private browsing or storage eviction can remove offline access.
 
@@ -42,11 +42,13 @@ npm.cmd run dev
 Open [the development app](http://127.0.0.1:5173/) while `dev` runs Vite, the API, simulator and publisher. In a second terminal at the same root, check [readiness](http://127.0.0.1:3000/api/ready), health and one client's replay.
 
 ```powershell
-Invoke-RestMethod http://127.0.0.1:3000/api/health
+$health = Invoke-WebRequest -UseBasicParsing http://127.0.0.1:3000/api/health
+$health.StatusCode
+$health.Content
 node scripts/check-live.mjs http://127.0.0.1:3000
 ```
 
-Expect `status` to be `ok`. The replay check compares missed WebSocket deliveries against HTTP history and waits for the next ball. To try two hubs, stop `dev` and run `npm.cmd run dev:distributed` with port 3001 also free. Both hubs share storage, a namespace and a temporary signing key. Vite routes to the first.
+Expect HTTP 200 and exactly `{"status":"ok"}`. The local **Connection details** control checks the HTTP API on demand. Watch the match status for live delivery and catch-up. The replay check compares missed WebSocket deliveries against HTTP history and waits for the next ball. To try two hubs, stop `dev` and run `npm.cmd run dev:distributed` with port 3001 also free. Both hubs share storage, a namespace and a temporary signing key. Vite routes to the first.
 
 **Keyless behavior.** Scores, replay, authentication, picks and standings work. Chat history is readable but posting is disabled. The feed shows factual deliveries with pending commentary. Recaps can remain pending or delayed. Ask can clarify or refuse some inputs locally. A question requiring the planner returns HTTP 503 with `ASK_DISABLED`. No generation workers start with `dev`. The Bedrock, `GROQ_MODEL` and Whisper placeholders in the example do not select runtime providers. Voice uses browser recognition.
 

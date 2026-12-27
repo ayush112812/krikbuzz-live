@@ -18,9 +18,13 @@ test('opens a completed innings by keyboard, receives three highlights and resto
   const evidence = page.getByText('Delivery evidence').locator('..')
   await page.getByText('Delivery evidence').press('Enter')
   const references = await evidence.innerText()
-  expect(references).toContain('Final ball #126')
-  await expect(evidence.locator('p')).toHaveCount(4)
-  expect(references.match(/Highlight [123] #\d+/g)).toHaveLength(3)
+  expect(references).toContain('Final delivery #126')
+  await expect(evidence.getByRole('group')).toHaveCount(3)
+  for (const [i, claim] of (await list.locator('li span').allTextContents()).entries()) {
+    const source = evidence.getByRole('group').nth(i)
+    await expect(source).toContainText(claim)
+    await expect(source).toContainText(/#\d+/)
+  }
   await play(2)
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(320)
   await page.reload()

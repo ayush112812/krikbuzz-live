@@ -10,6 +10,15 @@ import { displayOver } from './over.js'
 import { Predict, type AccountActions } from './Predict.js'
 
 const views = ['Live', 'Scorecard', 'Predict', 'Chat', 'Ask'] as const
+const savedTime = new Intl.DateTimeFormat('en-IN', {
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+  hour: 'numeric',
+  minute: '2-digit',
+  second: '2-digit',
+  hour12: true,
+})
 type View = (typeof views)[number]
 const icons = {
   Live: 'M2 12h5l3-8 4 16 3-8h5',
@@ -106,7 +115,7 @@ const Crease = memo(function Crease({ match }: { match: Match }) {
         <h2>
           Over {over} {score.freeHit && <strong>Free hit</strong>}
         </h2>
-        <ol className="flex flex-wrap gap-1.5" aria-label="This over">
+        <ol aria-label="This over">
           {balls.map((ball) => (
             <li key={ball.seq}>
               <Outcome ball={ball} />
@@ -117,7 +126,13 @@ const Crease = memo(function Crease({ match }: { match: Match }) {
           ))}
         </ol>
         <div className="over-meta">
-          {complete ? 'Over complete' : remaining === 1 ? '1 ball left' : remaining + ' balls left'}{' '}
+          <span>
+            {complete
+              ? 'Over complete'
+              : remaining === 1
+                ? '1 ball left'
+                : remaining + ' balls left'}
+          </span>{' '}
           <b>
             {total} {total === 1 ? 'run' : 'runs'}
           </b>
@@ -261,22 +276,24 @@ export function Scoreboard({
       </div>
       {connected && shellReady && saved && (
         <p className="page pt-2 text-xs font-semibold text-emerald-800" role="status">
-          Available offline
+          Scorecard available offline
         </p>
       )}
       {!connected && (phase !== 'Connecting' || restored) && (
         <div className="notice">
           <div className="page">
             <div className="py-2">
-              <p>
+              <p className="saved-score">
                 {savedAt ? (
-                  <>
-                    Saved <time dateTime={savedAt}>{new Date(savedAt).toLocaleString()}</time>
-                  </>
+                  <span>
+                    Saved <time dateTime={savedAt}>{savedTime.format(new Date(savedAt))}</time>
+                  </span>
                 ) : (
-                  'Last known score'
-                )}{' '}
-                · Game {score.gameId} · #{match.seq}
+                  <span>Last known score</span>
+                )}
+                <b>
+                  Game {score.gameId} · #{match.seq}
+                </b>
               </p>
               <p role="status">
                 {phase === 'Recovering' ? 'Checking missed deliveries…' : 'Retrying automatically.'}{' '}
@@ -321,6 +338,7 @@ export function Scoreboard({
         </div>
         <div className="history" hidden={!detailed && view !== 'Live'}>
           <Recaps
+            recent={match.recent}
             visible={detailed || view === 'Live'}
             connection={connection}
             gameId={score.gameId}

@@ -21,13 +21,12 @@ export function outcomeLabel(ball: PublicBall) {
 
 export function Outcome({ ball }: { ball: PublicBall }) {
   const kind = ball.isWicket ? 'wicket' : ball.extrasType ? 'extra' : (ball.boundaryType ?? '')
+  const label =
+    ball.extrasType && ball.totalRuns > 1
+      ? ball.totalRuns + ' runs on a ' + extras[ball.extrasType]
+      : outcomeLabel(ball)
   return (
-    <span
-      className={'marker ' + kind}
-      title={outcomeLabel(ball)}
-      role="img"
-      aria-label={outcomeLabel(ball)}
-    >
+    <span className={'marker ' + kind} title={label} role="img" aria-label={label}>
       {ball.eventLabel}
     </span>
   )

@@ -38,6 +38,17 @@ Game 106 innings two ended at 25,528 with a failed recap after three invalid out
 
 Normal worker activity continued. The release checks initiated zero additional paid inference. Historical provider trials and cost projections below belong to their original workloads.
 
+## Local mobile and account checks
+
+Use the [test services](#local-verification) and Edge. Run `npm.cmd run test:e2e` and then `npm.cmd run test:pwa` separately because the browser fixtures share ports. Match examples below use synthetic data. See the [two-API role check](README.md#test-access) for the isolated command.
+
+- **Overs.** Eight positions originally wrapped 7 + 1 at 360, 390 and 412 CSS pixels. The [layout checks](tests/e2e/mobile.spec.ts) verify one row at those widths and 1280, and two rows of four at 320. Ten attempts fit in two rows of five at 360. Extra checks use 125% text at 320 and 150% at 390. The eighth attempt leaves 104/4 at 12.0, with 15 runs still visible until the next wide. A five-run no-ball in game 118 leaves a free hit and counts towards the team total.
+- **Recaps.** Two highlights from game 119 use #28426–#28550. A third uses #28519–#28550. Keyboard focus follows each claim even when ranges match. Game 120 has a wide and a single both labelled 19.6. The labels come from their delivery records. The earlier recap retains the exact IDs without borrowing these labels or requesting history.
+- **Connection.** With the socket interrupted, HTTP returned 200. A manual retry resumed at #2 after the missed ball arrived. The app waited for the socket readiness message before showing Live. A built shell restored both scorecards offline at #136, replayed #137–#252 in order and received live #253. Offline writes stayed disabled. The storage check found no test credentials or private drafts in the saved score or shell cache.
+- **Account.** Signup requesting an admin role still produced a fan. Both APIs returned 401, 403 and 200 for guest, fan and admin simulation respectively. A failed prediction request and temporary disconnection preserved login. A same-tab reload returned to guest mode without any 401. The original token still authenticated and signing in again recovered the settled pick and ten points. Explicit logout and timed expiry were checked separately.
+
+The Windows check used Node 24 and an isolated source export with a separate copy of the installed packages checked against the lockfile. The unit and contract suite passed 405/405 and the browser suite passed 84/84. Vite logged a socket reset during the interrupted-feed test. A separate built-client check supplied the existing fielder refusal at game 112, #26846. It stayed pinned at 14.5 overs when the score reached 15.3. The browser checks cover simulated touch, keyboard focus and live-region text. Physical phones, spoken screen reader output and real provider responses remain unverified here.
+
 ## Local Ask regressions after the public release
 
 ### Dot-ball leaders

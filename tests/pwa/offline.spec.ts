@@ -4,6 +4,7 @@ import { randomUUID, createHash } from 'node:crypto'
 import { liveScoreFromSnapshot, matchesResponse } from '@krikbuzz/shared'
 import { preview, type PreviewServer } from 'vite'
 import { test } from '../browser-server.js'
+import { match, openMatch, overThree } from '../mobile.js'
 import { hold } from '../moderation/fixture.js'
 import { mockSpeech, speech, verifySpeechMock } from '../speech.js'
 
@@ -61,7 +62,7 @@ const connection = (page: Page) => page.getByLabel('Match connection')
 async function ready(page: Page) {
   await page.goto('/')
   await expect(connection(page)).toHaveText('Live')
-  await expect(page.getByText('Available offline')).toBeVisible({ timeout: 12000 })
+  await expect(page.getByText('Scorecard available offline')).toBeVisible({ timeout: 12000 })
   await page.waitForFunction(() => !!navigator.serviceWorker.controller)
 }
 
@@ -138,6 +139,55 @@ function observe(page: Page) {
 const range = (first: number, last: number) =>
   Array.from({ length: last - first + 1 }, (_, i) => first + i)
 
+test.describe('saved score notice', () => {
+  test.use({ timezoneId: 'Asia/Kolkata' })
+  test('groups the local save time with the exact game and cursor offline', async ({
+    page,
+    context,
+  }) => {
+    const at = '2026-12-27T12:55:41.000Z'
+    await page.clock.setFixedTime(new Date(at))
+    await openMatch(page, match(118, 28177, overThree, at))
+    await expect(page.getByText('Scorecard available offline')).toBeVisible({ timeout: 12000 })
+    await page.waitForFunction(() => !!navigator.serviceWorker.controller)
+    await context.setOffline(true)
+    await page.close()
+    const tab = await context.newPage()
+    expect((await tab.goto('/'))?.fromServiceWorker()).toBe(true)
+    await expect(connection(tab)).toHaveText('Offline')
+    const notice = tab.locator('.notice')
+    await expect(notice.locator('time')).toHaveAttribute('datetime', at)
+    await expect(notice.locator('time')).toHaveText(/27 Dec 2026,? 6:25:41 pm/i)
+    await expect(notice.locator('b')).toHaveText('Game 118 · #28194')
+    await expect(notice.getByRole('status')).toContainText(
+      'Retrying automatically. Submissions paused.',
+    )
+    await expect(tab.locator('.score-line')).toContainText('46/1')
+    for (const width of [320, 360, 390, 412, 1280]) {
+      await tab.setViewportSize({ width, height: 850 })
+      const time = notice.locator('time')
+      expect(await time.evaluate((el) => el.getClientRects().length)).toBe(1)
+      if (width <= 412) {
+        const pos = (await time.boundingBox())!
+        expect((await notice.locator('b').boundingBox())!.y).toBeGreaterThanOrEqual(
+          pos.y + pos.height,
+        )
+      }
+      if (width === 360) await tab.screenshot({ path: '.cache/mobile/offline-118.png' })
+      await tab.evaluate(() => {
+        document.documentElement.style.fontSize = '150%'
+      })
+      expect(await notice.evaluate((el) => el.scrollWidth)).toBeLessThanOrEqual(width)
+      await tab.evaluate(() => {
+        document.documentElement.style.fontSize = ''
+      })
+    }
+    await button(tab, 'Retry now').press('Enter')
+    await expect(connection(tab)).toHaveText('Offline')
+    expect(await stored(tab)).toMatchObject({ seq: 28194, savedAt: at })
+  })
+})
+
 test('a paused guest saves both innings, launches and reloads offline, then follows the next game', async ({
   page,
   context,
@@ -163,7 +213,7 @@ test('a paused guest saves both innings, launches and reloads offline, then foll
     await expect(tab.locator('time')).toHaveAttribute('datetime', saved.savedAt)
     await expect(tab.locator('.notice')).toContainText('Game 1 · #136')
     await expect(tab.locator('.live')).toHaveCount(0)
-    for (const width of launch ? [320, 360, 390, 1366] : [360]) {
+    for (const width of launch ? [320, 360, 390, 412, 1366] : [360]) {
       await tab.setViewportSize({ width, height: 740 })
       expect(await both(tab)).toEqual(expected)
       expect(await tab.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(
