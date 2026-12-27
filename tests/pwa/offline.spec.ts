@@ -522,6 +522,7 @@ test('a failed install retains the shell and a good release waits for old tabs',
 }) => {
   await play(3)
   await ready(page)
+  const saved = await verify(page, 3)
   const old = await page.evaluate(async () => {
     await caches.open('another-app')
     return (await caches.keys()).find((key) => key.startsWith('krikbuzz-shell-'))
@@ -580,12 +581,28 @@ test('a failed install retains the shell and a good release waits for old tabs',
       ]
     })
     expect(audit).toEqual(['installed', true, false, false, false, false, false, false])
+    await play(2)
     await page.close()
     const next = await context.newPage()
+    const traffic = observe(next)
+    const posts: string[] = []
+    next.on('request', (req) => {
+      if (req.method() === 'POST') posts.push(new URL(req.url()).pathname)
+    })
     await next.goto('/')
     await expect(connection(next)).toHaveText('Offline')
     await expect.poll(() => next.evaluate(() => caches.keys())).toEqual(['another-app', hash])
     expect(await next.evaluate(async () => (await fetch('/assets/next.js')).text())).toBe(extra)
+    expect((await next.reload())?.fromServiceWorker()).toBe(true)
+    await expect(connection(next)).toHaveText('Offline')
+    await expect(next.locator('.notice')).toContainText('Game 1 · #3')
+    expect(await stored(next)).toMatchObject({ seq: saved.seq })
+    await context.setOffline(false)
+    await expect(connection(next)).toHaveText('Live')
+    await verify(next, 5)
+    expect(traffic.cursors).toEqual([3])
+    expect(traffic.balls).toEqual([4, 5])
+    expect(posts).toEqual([])
   } finally {
     release = 'base'
   }

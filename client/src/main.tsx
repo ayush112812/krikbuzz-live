@@ -111,6 +111,9 @@ function App() {
         openAccount={openAccount}
         expire={expire}
       />
+      <footer className="page">
+        <Health />
+      </footer>
       <dialog
         ref={dialog}
         className="m-auto w-[min(26rem,94vw)] rounded-2xl text-inherit shadow-xl backdrop:bg-emerald-950/50"
@@ -124,7 +127,6 @@ function App() {
           ×
         </button>
         <Account connected={connected} session={session} setSession={setSession} />
-        <Health />
       </dialog>
     </>
   )

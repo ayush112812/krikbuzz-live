@@ -108,6 +108,140 @@ test('updates a paused row in place and repairs a missed line on reconnect', asy
   await expect(feed(page).nth(3)).toContainText('AI commentary.')
 })
 
+test('reconstructs a completed strip on replay and reload, then replaces it on the next ball', async ({
+  page,
+  play,
+  context,
+}) => {
+  await play(5)
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  const meta = page.locator('.over-meta')
+  await expect(meta).toContainText('1 ball left')
+  await context.setOffline(true)
+  await expect(status(page)).toHaveText('Offline')
+  await play()
+  await context.setOffline(false)
+  await sequence(page, 6)
+  await expect(meta).toHaveText('Over complete 4 runs')
+  const markers = page.locator('.over-row .marker:not(.empty)')
+  const strip = await markers.allTextContents()
+  await page.reload()
+  await expect(status(page)).toHaveText('Live')
+  await expect(meta).toHaveText('Over complete 4 runs')
+  await expect(markers).toHaveText(strip)
+  await play()
+  await expect(meta).toHaveText('5 balls left 4 runs')
+  await expect(markers).toHaveText(['4'])
+})
+
+for (const [seed, label, econ] of [
+  [35, '1Wd', '—'],
+  [6, '0', '0.00'],
+] as const) {
+  test.describe('Opening ' + label, () => {
+    test.use({ seed })
+    test('shows the economy only after a legal delivery', async ({ page, play }) => {
+      await play()
+      await page.goto('/')
+      await expect(status(page)).toHaveText('Live')
+      await expect(feed(page).first().locator('.stamp')).toContainText('0.1Inn 1')
+      await expect(page.locator('.over-row .marker').first()).toHaveText(label)
+      const figures = page.getByRole('table', { name: 'Bowling' })
+      await expect(figures.locator('td').last()).toHaveText(econ)
+      if (seed === 35) {
+        await expect(figures.locator('td').first()).toHaveText('0.0')
+        await expect(figures.locator('td').nth(2)).toHaveText('1')
+        await expect(feed(page).first()).toContainText('Extra delivery')
+        await play()
+        await sequence(page, 2)
+        await expect(feed(page).first().locator('.stamp')).toContainText('0.1Inn 1')
+      } else {
+        await expect(page.getByText('Partnership', { exact: false })).toContainText('(1 ball)')
+        await page.getByRole('button', { name: 'Scorecard' }).click()
+        await page.getByText('Delivery counts').click()
+        await expect(page.getByText('1 legal ball · 1 attempt', { exact: false })).toBeVisible()
+      }
+    })
+  })
+}
+
+test('returning to the newest edge follows replay, while explicit pause survives Home', async ({
+  page,
+  play,
+  context,
+}) => {
+  const sockets = watchSockets(page)
+  await play(24)
+  await page.goto('/')
+  await expect(status(page)).toHaveText('Live')
+  const list = page.getByRole('list', { name: 'Recent deliveries' })
+  const show = page.getByRole('button', { name: 'Show latest' })
+  const pause = page.getByRole('button', { name: 'Pause feed' })
+  const score = page.getByRole('region', { name: 'Score', exact: true })
+  const start = await score.innerText()
+  await list.hover()
+  await page.mouse.wheel(0, 220)
+  await expect(show).toBeVisible()
+  await context.setOffline(true)
+  await expect(status(page)).toHaveText('Offline')
+  await expect.poll(sockets.active).toBe(0)
+  await play(7)
+  await context.setOffline(false)
+  await expect(page.locator('.paused-count')).toContainText('7 new')
+  expect(await score.innerText()).not.toBe(start)
+  await sequence(page, 24)
+  await list.press('Home')
+  await expect(pause).toBeVisible()
+  await sequence(page, 31)
+  await play()
+  await sequence(page, 32)
+  await pause.click()
+  await list.press('End')
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0)
+  await list.press('Home')
+  await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(0)
+  await play()
+  await expect(page.locator('.paused-count')).toContainText('1 new')
+  await sequence(page, 32)
+  await show.click()
+  await sequence(page, 33)
+  expect(sockets.events).toEqual([25, 26, 27, 28, 29, 30, 31, 32, 33])
+})
+
+test.describe('Touch scrolling', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 740 } })
+  test('a swipe back to the top resumes following', async ({ page, play, context }) => {
+    await play(24)
+    await page.goto('/')
+    await expect(status(page)).toHaveText('Live')
+    const list = page.getByRole('list', { name: 'Recent deliveries' })
+    await list.evaluate((el) => el.scrollIntoView({ block: 'center' }))
+    const cdp = await context.newCDPSession(page)
+    const box = (await list.boundingBox())!
+    async function swipe(distance: number) {
+      const x = box.x + box.width / 2
+      const y = box.y + box.height / 2 - distance / 2
+      for (let i = 0; i <= 10; i++) {
+        await cdp.send('Input.dispatchTouchEvent', {
+          type: i ? 'touchMove' : 'touchStart',
+          touchPoints: [{ x, y: y + (distance * i) / 10 }],
+        })
+      }
+      await cdp.send('Input.dispatchTouchEvent', { type: 'touchEnd', touchPoints: [] })
+    }
+    await swipe(-65)
+    await expect(page.getByRole('button', { name: 'Show latest' })).toBeVisible()
+    await play()
+    await expect(page.locator('.paused-count')).toContainText('1 new')
+    await swipe(240)
+    await expect(page.getByRole('button', { name: 'Pause feed' })).toBeVisible()
+    await sequence(page, 25)
+    await play()
+    await sequence(page, 26)
+  })
+})
+
 function watchSockets(page: Page) {
   const cursors: number[] = []
   const events: number[] = []
@@ -146,10 +280,15 @@ test('a guest catches a commit between the HTTP snapshot and WebSocket, then fol
   await expect(score).toContainText('4/0')
   await expect(score).toContainText('1.0 ov')
   await sequence(page, 6)
+  await expect(feed(page).first().locator('.stamp')).toContainText('0.6Inn 1')
+  await expect(page.locator('.over-row h2')).toHaveText('Over 1')
+  await expect(page.locator('.over-meta')).toHaveText('Over complete 4 runs')
+  await expect(page.locator('.over-row .marker:not(.empty)')).toHaveCount(6)
   await page.getByRole('button', { name: 'Account' }).focus()
   await play()
   await expect(page.getByRole('button', { name: 'Account' })).toBeFocused()
   await sequence(page, 7)
+  await expect(feed(page).first().locator('.stamp')).toContainText('1.1Inn 1')
   await expect(score).toContainText('8/0')
   await expect(score).toContainText('1.1 ov')
   await expect(feed(page).first()).toContainText('Four')
@@ -181,6 +320,8 @@ test('offline keeps the score and catches up across the end of the game', async 
   await expect(score).toContainText('Target 159')
   await expect(score).toContainText('0/0')
   await expect(feed(page).first()).toContainText('158/5')
+  await expect(feed(page).first().locator('.stamp')).toContainText('19.6Inn 1')
+  await expect(page.locator('.over-row .empty')).toHaveCount(6)
   await play(2)
   await expect(feed(page).first()).toContainText('Wicket')
   await expect(score).toContainText('1/1')
@@ -195,6 +336,7 @@ test('offline keeps the score and catches up across the end of the game', async 
   await context.setOffline(false)
   await expect(status(page)).toHaveText('Live')
   await sequence(page, 252, 2)
+  await expect(page.locator('.over-row .marker:not(.empty)')).toHaveCount(2)
   await expect(page.getByText('T20 · Game 2')).toBeVisible()
   await expect(page.getByRole('region', { name: 'Previous result' })).toContainText(
     'Coast won by 7 runs',

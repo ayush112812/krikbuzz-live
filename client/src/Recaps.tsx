@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { summaryPage, type InningsSummary } from '@krikbuzz/shared'
 
 const labels = {
@@ -26,6 +26,11 @@ export function Recaps({
   const [page, setPage] = useState<InningsSummary[]>([])
   const [before, older] = useState<number>()
   const [open, setOpen] = useState(false)
+  const [historyOpen, setHistoryOpen] = useState(false)
+  const [latest, setLatest] = useState<InningsSummary[]>([])
+  const pendingNavigation = useRef(false)
+  const first = useRef<HTMLElement>(null)
+  const fallback = useRef<HTMLDivElement>(null)
   const active = shown && (expanded || open)
   const [loading, setLoading] = useState(true)
   const [error, fail] = useState(false)
@@ -67,94 +72,132 @@ export function Recaps({
   }, [active, gameId, innings, connection, before, reload, update])
   // A recovered recap may arrive over HTTP after a socket saw the old
   // failure but missed its correction. Ready rows are immutable.
-  const merged = page.map((s) =>
-    s.status !== 'ready' &&
-    s.finalSeq === update?.finalSeq &&
-    s.gameId === update.gameId &&
-    s.innings === update.innings
-      ? update
-      : s,
-  )
-  if (update && !before && !merged.some((s) => s.finalSeq === update.finalSeq)) merged.push(update)
-  const visible = merged
-    .filter((s) => s.finalSeq <= through)
-    .sort((a, b) => b.finalSeq - a.finalSeq)
-    .slice(0, 8)
+  const merge = (rows: InningsSummary[], includeNew: boolean) => {
+    const merged = rows.map((s) =>
+      s.status !== 'ready' &&
+      s.finalSeq === update?.finalSeq &&
+      s.gameId === update.gameId &&
+      s.innings === update.innings
+        ? update
+        : s,
+    )
+    if (update && includeNew && !merged.some((s) => s.finalSeq === update.finalSeq))
+      merged.push(update)
+    return merged
+      .filter((s) => s.finalSeq <= through)
+      .sort((a, b) => b.finalSeq - a.finalSeq)
+      .slice(0, 8)
+  }
+  const visible = merge(page, !before)
+  const current = (before ? merge(latest, true) : visible).filter((s) => s.gameId === gameId)
+  const history = visible.filter((s) => s.gameId < gameId)
+  function navigate(cursor?: number) {
+    if (cursor && !before) setLatest(current)
+    pendingNavigation.current = true
+    setLoading(true)
+    fail(false)
+    setPage([])
+    older(cursor)
+  }
+  // Only a page choice should move focus. Live corrections and polling
+  // must leave the reader in place, even inside an open disclosure.
+  useLayoutEffect(() => {
+    if (!active) pendingNavigation.current = false
+    if (!pendingNavigation.current || loading) return
+    pendingNavigation.current = false
+    const node = first.current ?? fallback.current
+    node?.focus({ preventScroll: true })
+    node?.scrollIntoView({ block: 'start' })
+  }, [active, loading])
+  function article(s: InningsSummary) {
+    const target = before ? history[0] : (current[0] ?? history[0])
+    return (
+      <article
+        ref={s === target ? first : null}
+        tabIndex={-1}
+        className="border-t border-slate-200 py-4 wrap-anywhere"
+        key={s.finalSeq}
+      >
+        <p className="text-xs text-slate-600">
+          Game {s.gameId} · Innings {s.innings}
+        </p>
+        <h3 className="my-1 text-base font-bold">
+          {s.battingTeam} {s.runs}/{s.wickets} · {s.overs} ov
+        </h3>
+        {s.status === 'ready' ? (
+          <>
+            <p className="mb-2 font-semibold text-emerald-800">AI summary</p>
+            <p>{s.summary}</p>
+            <h4 className="mt-3 font-bold">Three highlights</h4>
+            <ol aria-label="Three highlights" className="highlights list-decimal pl-5">
+              {s.highlights.map((h) => (
+                <li key={h.text}>{h.text}</li>
+              ))}
+            </ol>
+          </>
+        ) : (
+          <p role="status">{labels[s.status]}</p>
+        )}
+        <details className="text-sm">
+          <summary>Delivery evidence</summary>
+          <p>
+            Final ball <b className="whitespace-nowrap">#{s.finalSeq}</b>
+          </p>
+          {s.highlights?.map((h, i) => (
+            <p key={h.text}>
+              Highlight {i + 1}{' '}
+              <b className="whitespace-nowrap">
+                #{h.from}
+                {h.through !== h.from ? '–#' + h.through : ''}
+              </b>
+            </p>
+          ))}
+        </details>
+      </article>
+    )
+  }
   const content = (
     <>
-      {!connection && <p role="status">Connect to load recaps.</p>}
-      {!!connection && loading && !error && !visible.length && (
-        <p role="status" className="pb-4">
-          Loading recaps…
-        </p>
-      )}
-      {error && (
-        <p role="status">
-          Couldn’t refresh recaps.{' '}
-          <button className="min-h-11 underline" onClick={() => retry(reload + 1)}>
-            Retry
-          </button>
-        </p>
-      )}
-      {!loading && !error && !visible.length && (
-        <p className="pb-4">
-          {before ? 'No earlier innings.' : 'Recaps appear after each innings.'}
-        </p>
-      )}
-      {visible.map((s) => (
-        <article className="border-t border-slate-200 py-4 wrap-anywhere" key={s.finalSeq}>
-          <p className="text-xs text-slate-600">
-            Game {s.gameId} · Innings {s.innings} · Final #{s.finalSeq}
+      {current.map(article)}
+      <div tabIndex={-1} ref={fallback}>
+        {!connection && <p role="status">Connect to load recaps.</p>}
+        {!!connection && loading && !error && !visible.length && (
+          <p role="status" className="pb-4">
+            Loading recaps…
           </p>
-          <h3 className="my-1 text-base font-bold">
-            {s.battingTeam} {s.runs}/{s.wickets} · {s.overs} ov
-          </h3>
-          {s.status === 'ready' ? (
-            <>
-              <p className="mb-2 font-semibold text-emerald-800">AI summary</p>
-              <p>{s.summary}</p>
-              <h4 className="mt-3 font-bold">Three highlights</h4>
-              <ol aria-label="Three highlights" className="highlights">
-                {s.highlights.map((h) => (
-                  <li key={h.text}>
-                    {h.text}{' '}
-                    <span className="text-xs text-slate-600">
-                      #{h.from}
-                      {h.through !== h.from ? '–#' + h.through : ''}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            </>
-          ) : (
-            <p role="status">{labels[s.status]}</p>
-          )}
-        </article>
-      ))}
-      {before && (
-        <button
-          className="min-h-11 pr-4 font-semibold underline"
-          onClick={() => {
-            setLoading(true)
-            setPage([])
-            older(undefined)
-          }}
-        >
-          Latest innings
-        </button>
-      )}
-      {visible.length === 8 && (
-        <button
-          className="min-h-11 font-semibold underline"
-          onClick={() => {
-            setLoading(true)
-            setPage([])
-            older(visible.at(-1)!.finalSeq)
-          }}
-        >
-          Earlier innings
-        </button>
-      )}
+        )}
+        {error && (
+          <p role="status">
+            Couldn’t refresh recaps.{' '}
+            <button className="min-h-11 underline" onClick={() => retry(reload + 1)}>
+              Retry
+            </button>
+          </p>
+        )}
+        {!loading && !error && !before && !current.length && (
+          <p className="pb-4">Recaps appear after each innings.</p>
+        )}
+        {(history.length > 0 || before !== undefined) && (
+          <details open={historyOpen} onToggle={(e) => setHistoryOpen(e.currentTarget.open)}>
+            <summary>Previous games</summary>
+            {!loading && !error && !history.length && <p>No earlier innings.</p>}
+            <div className="past-recaps">{history.map(article)}</div>
+            {before && (
+              <button className="min-h-11 pr-4 font-semibold underline" onClick={() => navigate()}>
+                Latest innings
+              </button>
+            )}
+            {visible.length === 8 && (
+              <button
+                className="min-h-11 font-semibold underline"
+                onClick={() => navigate(visible.at(-1)!.finalSeq)}
+              >
+                Earlier innings
+              </button>
+            )}
+          </details>
+        )}
+      </div>
     </>
   )
   return expanded ? (

@@ -30,7 +30,7 @@ npm.cmd run dev
 
 The local migration command builds the shared workspace before loading the database schema. It is safe to repeat against the same local database.
 
-The seed creates `demo` and its first game once. Rerunning it preserves existing state. Open [the match](http://127.0.0.1:5173). **Pause feed** holds the list while the score keeps updating. **Show latest** returns to the newest ball. Open **Account** to sign up, log in or check **Server diagnostics**. Logging out, reloading the page or reaching the 30-minute expiry clears the browser session. [Health](http://127.0.0.1:3000/api/health) checks the API. [Readiness](http://127.0.0.1:3000/api/ready) also checks PostgreSQL and Redis.
+The seed creates `demo` and its first game once. Rerunning it preserves existing state. Open [the match](http://127.0.0.1:5173). Open **Account** to sign up or log in. Find **Server diagnostics** at the foot of the page. Logging out, reloading the page or reaching the 30-minute expiry clears the browser session. [Health](http://127.0.0.1:3000/api/health) checks the API. [Readiness](http://127.0.0.1:3000/api/ready) also checks PostgreSQL and Redis.
 
 Local defaults work without a configuration file or cloud keys. See [.env.example](.env.example) for optional settings and reserved provider fields. The example passwords are for local development only. Set `DB_PASSWORD` before the first database start if overriding it. PostgreSQL retains its roles on the named volume.
 
@@ -122,9 +122,15 @@ The normal development commands keep inference off. Every ball has a factual sco
 
 Run `npm.cmd run commentary -- --status` after migration to see queue counts and the oldest incomplete timestamps without making provider calls. See [operations](OPERATIONS.md#commentary-worker) for worker settings and [testing](TESTING.md#one-authorized-commentary-check) for the separate one-call check. The worker is intentionally absent from default Compose and dev startup.
 
+## Following the match
+
+The feed numbers deliveries from 0.1 to 0.6 in the first over. A wide or no-ball and its replacement share a position. The score shows completed overs (1.0 after six legal balls). The strip keeps the completed over until the next delivery or a change of innings. Use **Predict** to see which over is open. The full scorecard keeps attempts and legal balls under **Delivery counts**. Economy is blank (—) until a bowler delivers a legal ball.
+
+Scrolling away holds the feed while the score advances. Return to the top to follow play, or use **Show latest**. **Pause feed** holds the list until **Show latest** is selected. The demo chat room continues across games. Earlier posts retain their original game number.
+
 ## Innings recaps
 
-Open **Scorecard** to read **Innings recaps**, or expand the same section on **Live**. Each completed innings retains its score and final delivery number. The model chooses the narrative focus and orders three distinct highlights. The server renders each claim from checked cricket facts with delivery references. Pending, delayed and unavailable labels indicate incomplete AI work. Earlier games remain accessible after rollover.
+Open **Scorecard** to read **Innings recaps**, or expand the same section on **Live**. Each completed innings retains its score and final delivery number. The model chooses the narrative focus and orders three distinct highlights. The server renders each claim from checked cricket facts with delivery references. Pending, delayed and unavailable labels indicate incomplete AI work. Open **Delivery evidence** for the final ball number and the ranges behind all three highlights. **Previous games** holds older recaps and page controls. The previous result stays visible after rollover.
 
 `GET /api/matches/demo/summaries` returns up to eight innings, newest first. Pass `?before=<finalSeq>` for the previous page. A distinct `innings_summary` WebSocket event carries a completed or failed job. Refresh the page of recaps on reconnect. No read triggers inference.
 
@@ -141,6 +147,8 @@ The development profile stays restrictive. The continuous profile uses provider,
 The owner completed a [paired comparison](TESTING.md#owner-comparison-and-selected-routes) and [120-delivery Granite run](TESTING.md#owner-run-granite-endurance). The [opt-in profile](ops/ai-profile.example) uses Granite to select a delivery-specific line from verified choices, Groq 120B for questions and Groq 20B for moderation and innings recaps. The Groq free limits fall short of the [planned workload](OPERATIONS.md#capacity-and-spending-gates). Production inference stays off by default. Only mock runs belong in routine verification.
 
 ## AI usage
+
+Codex implemented ranking checks, question labels, feed and scorecard corrections, recap navigation and browser regressions. Synthetic scorecards exposed ambiguous ranking language. The answers state the metric and decline individual fielding claims because the delivery record omits catchers.
 
 Codex reproduced and corrected team selection in Ask, the first local migration and prediction lock contention. The [regression results](TESTING.md#team-questions-first-migration-and-prediction-contention) compare both innings with recorded deliveries and keep failed contention runs alongside the results after the change.
 

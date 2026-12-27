@@ -499,10 +499,16 @@ tbody th {
 .highlights li {
   padding-block: 0.55rem;
 }
-.highlights li span {
-  display: block;
-  color: var(--green);
-  font-weight: 650;
+.past-recaps {
+  max-height: min(65svh, 36rem);
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+.recaps :is([tabindex='-1'], summary) {
+  scroll-margin-top: calc(var(--nav) + 3rem);
+}
+.recaps article:focus-visible {
+  outline-offset: -2px;
 }
 .result {
   margin-top: 0.75rem;

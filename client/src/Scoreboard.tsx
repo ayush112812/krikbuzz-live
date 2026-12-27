@@ -6,6 +6,7 @@ import { Ground } from './Ground.js'
 import { Figures, Scorecard } from './Scorecard.js'
 import type { useLiveMatch, Match } from './live.js'
 import { Feed, Outcome, Line, outcomeLabel } from './Feed.js'
+import { displayOver } from './over.js'
 import { Predict, type AccountActions } from './Predict.js'
 
 const views = ['Live', 'Scorecard', 'Predict', 'Chat', 'Ask'] as const
@@ -98,14 +99,12 @@ const Summary = memo(function Summary({ match, phase }: { match: Match; phase: s
 
 const Crease = memo(function Crease({ match }: { match: Match }) {
   const { score, recent, cards } = match
-  const balls = recent.filter((b) => b.innings === score.innings && b.over === score.currentOver)
-  const legal = balls.filter((b) => b.isLegal).length
-  const total = balls.reduce((n, b) => n + b.totalRuns, 0)
+  const { balls, total, over, remaining, complete } = displayOver(score, recent)
   return (
     <section className="figures" aria-label="At the crease">
       <div className="over-row">
         <h2>
-          Over {score.currentOver} {score.freeHit && <strong>Free hit</strong>}
+          Over {over} {score.freeHit && <strong>Free hit</strong>}
         </h2>
         <ol className="flex flex-wrap gap-1.5" aria-label="This over">
           {balls.map((ball) => (
@@ -113,12 +112,12 @@ const Crease = memo(function Crease({ match }: { match: Match }) {
               <Outcome ball={ball} />
             </li>
           ))}
-          {Array.from({ length: 6 - legal }, (_, index) => (
+          {Array.from({ length: remaining }, (_, index) => (
             <li key={'next' + index} aria-hidden="true" className="marker empty" />
           ))}
         </ol>
         <div className="over-meta">
-          {legal}/6 legal · {balls.length} {balls.length === 1 ? 'attempt' : 'attempts'}{' '}
+          {complete ? 'Over complete' : remaining === 1 ? '1 ball left' : remaining + ' balls left'}{' '}
           <b>
             {total} {total === 1 ? 'run' : 'runs'}
           </b>
@@ -306,7 +305,7 @@ export function Scoreboard({
           {previous && (
             <section className="result" aria-label="Previous result">
               <h2>
-                Game {previous.gameId} · {previous.result}
+                Previous result · Game {previous.gameId} · {previous.result}
               </h2>
               {finalBall && (
                 <>

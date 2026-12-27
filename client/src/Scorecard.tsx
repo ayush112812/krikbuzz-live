@@ -72,7 +72,8 @@ export function Figures({ card, full = false }: { card: Card; full?: boolean }) 
           <span>
             Partnership{' '}
             <b>
-              {partnership.runs} ({partnership.legalBalls} balls)
+              {partnership.runs} ({partnership.legalBalls}{' '}
+              {partnership.legalBalls === 1 ? 'ball' : 'balls'})
             </b>
           </span>
           <span>
@@ -102,7 +103,7 @@ export function Figures({ card, full = false }: { card: Card; full?: boolean }) 
               <td>{b.maidens}</td>
               <td>{b.runs}</td>
               <td className="font-bold">{b.wickets}</td>
-              <td>{b.economy.toFixed(2)}</td>
+              <td>{b.legalBalls ? b.economy.toFixed(2) : '—'}</td>
             </tr>
           ))}
         </tbody>
@@ -170,9 +171,13 @@ export function Scorecard({
         {card.battingTeam} {card.crease ? 'batting' : 'innings complete'}
       </h2>
       <p className="card-stats">
-        {card.legalBalls} legal balls · {card.deliveries} attempts · Run rate{' '}
-        {card.runRate.toFixed(2)}
+        {card.runs}/{card.wickets} · {card.overs} ov · Run rate {card.runRate.toFixed(2)}
       </p>
+      <details className="card-stats">
+        <summary className="cursor-pointer py-2">Delivery counts</summary>
+        {card.legalBalls} legal {card.legalBalls === 1 ? 'ball' : 'balls'} · {card.deliveries}{' '}
+        {card.deliveries === 1 ? 'attempt' : 'attempts'}
+      </details>
       <Figures card={card} full />
     </section>
   )

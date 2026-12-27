@@ -52,6 +52,24 @@ async function send(page: Page, text: string) {
   await input(page).press('Enter')
 }
 
+test.describe('Shared demo room', () => {
+  test.use({ seed: 53 })
+  test('marks older posts for a guest without reordering the conversation', async ({
+    page,
+    play,
+  }) => {
+    await play()
+    const sendPost = await fan(page, 'Tara')
+    await sendPost('First game')
+    await play(101)
+    await sendPost('Next game')
+    await open(page)
+    await expect(page.locator('.message p')).toHaveText(['First game', 'Next game'])
+    await expect(page.locator('.message').first()).toContainText('Earlier in this room · Game 1')
+    await expect(page.locator('.message').last()).not.toContainText('Earlier')
+  })
+})
+
 test('keeps history visible and hides sending for guests and fans when moderation is off', async ({
   page,
   play,

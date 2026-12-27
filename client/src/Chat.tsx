@@ -296,7 +296,7 @@ export const Chat = memo(function Chat(props: Props) {
                 <div className="byline">
                   <bdi>{item.displayName}</bdi>
                   {mine && <strong>You</strong>}
-                  {item.gameId !== gameId && <span>Game {item.gameId}</span>}
+                  {item.gameId !== gameId && <span>Earlier in this room · Game {item.gameId}</span>}
                   <time dateTime={item.createdAt}>{time.format(new Date(item.createdAt))}</time>
                 </div>
                 <p dir="auto">{item.text}</p>

@@ -3,6 +3,7 @@ import { useStore } from 'zustand'
 import type { CommentaryStore } from './commentary.js'
 import type { PublicBall } from '@krikbuzz/shared'
 import type { Match } from './live.js'
+import { deliveryLabel } from './over.js'
 
 const extras = { wide: 'wide', noBall: 'no-ball', bye: 'bye', legBye: 'leg bye' }
 export const dismissals = { runOut: 'run out', lbw: 'lbw', bowled: 'bowled', caught: 'caught' }
@@ -65,9 +66,10 @@ const Entry = memo(function Entry({ ball, commentary }: LineProps) {
   const { score } = ball
   return (
     <li className="delivery" value={ball.seq}>
-      <span className="stamp">
-        {ball.overs}
-        <small>#{ball.seq}</small>
+      <span className="stamp" title={'Delivery #' + ball.seq}>
+        {deliveryLabel(ball)}
+        <small>Inn {ball.innings}</small>
+        <span className="sr-only">Delivery #{ball.seq}</span>
       </span>
       <Outcome ball={ball} />
       <div className="[overflow-wrap:anywhere]">
@@ -96,9 +98,9 @@ export const Feed = memo(function Feed({
   match: Match
   commentary: CommentaryStore
 }) {
-  const [paused, setPaused] = useState<Match | null>(null)
+  const [paused, setPaused] = useState<{ match: Match; manual: boolean } | null>(null)
   const list = useRef<HTMLOListElement>(null)
-  const { recent, score } = paused ?? match
+  const { recent, score } = paused?.match ?? match
 
   function resume() {
     list.current?.scrollTo(0, 0)
@@ -111,7 +113,7 @@ export const Feed = memo(function Feed({
         <h2 id="feed-title" className="text-lg font-bold tracking-tight">
           {paused ? (
             <span className="paused-count">
-              Feed paused · Game {score.gameId} · {match.seq - paused.seq} new
+              Feed paused · Game {score.gameId} · {match.seq - paused.match.seq} new
             </span>
           ) : (
             'Ball by ball'
@@ -119,7 +121,7 @@ export const Feed = memo(function Feed({
         </h2>
         <button
           className="flex min-h-11 items-center gap-1.5 text-sm font-semibold text-emerald-800 hover:underline"
-          onClick={paused ? resume : () => setPaused(match)}
+          onClick={paused ? resume : () => setPaused({ match, manual: true })}
         >
           <svg aria-hidden="true" width="14" height="14" viewBox="0 0 14 14" fill="currentColor">
             <path d={paused ? 'M3 1v12l10-6z' : 'M2 1h3v12H2zM9 1h3v12H9z'} />
@@ -137,7 +139,10 @@ export const Feed = memo(function Feed({
           aria-label="Recent deliveries"
           onScroll={(event) => {
             // Freeze the reading window only. The score and resume cursor keep advancing.
-            if (event.currentTarget.scrollTop > 0 && !paused) setPaused(match)
+            const { scrollTop, clientHeight } = event.currentTarget
+            if (!clientHeight) return
+            if (scrollTop > 0 && !paused) setPaused({ match, manual: false })
+            if (scrollTop <= 0 && paused && !paused.manual) setPaused(null)
           }}
         >
           {recent.toReversed().map((ball) => (

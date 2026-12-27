@@ -41,6 +41,8 @@ test('two tabs follow one ordered stream each while reading a pinned innings and
   await expect(latest(other)).toHaveAttribute('value', '126')
   await expect(page.getByRole('heading', { name: 'Hills batting', exact: true })).toBeVisible()
   await page.getByRole('button', { name: /1st innings/ }).press('Enter')
+  await expect(page.getByText('158/5 · 20.0 ov · Run rate 7.90')).toBeVisible()
+  await page.getByText('Delivery counts').press('Enter')
   await expect(page.getByText('120 legal balls · 126 attempts', { exact: false })).toBeVisible()
   await button(page, 'Recaps ↓').press('Enter')
   await expect(page.getByRole('heading', { name: 'Innings recaps' })).toBeFocused()
