@@ -78,6 +78,7 @@ function compatible(
   )
     return false
   if ((label || seq !== undefined) && name !== 'get_delivery_events') return false
+  if (r.scoreAt !== undefined && (name !== 'get_match_state' || m !== 'score')) return false
   if (phase && name !== 'get_phase_stats' && name !== 'compare_innings') return false
   if (over && !['get_over_stats', 'compare_innings', 'get_extras'].includes(name)) return false
   if (recent && name !== 'get_over_stats') return false
@@ -122,7 +123,8 @@ function compatible(
     case 'get_match_state':
       if (
         !cue(m) ||
-        /\b(overs?|partnership|dismissed|last|powerplay|extras?|batter|player|sixes|fours|boundaries|dots|he|she|his|her|him)\b/.test(
+        (r.scoreAt === undefined && /\bovers?\b/.test(q)) ||
+        /\b(partnership|dismissed|last|powerplay|extras?|batter|player|sixes|fours|boundaries|dots|he|she|his|her|him)\b/.test(
           q,
         )
       )

@@ -304,7 +304,7 @@ A general batting or bowling ranking can use runs or wickets respectively only w
 
 | Operation             | Calculation                                                                                                                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `get_match_state`     | Active score, wickets, crease, bowler, rates, target, runs needed and legal balls left                                                                           |
+| `get_match_state`     | Active score, score through a specified legal ball, wickets, crease, bowler, rates, target, runs needed and legal balls left                                     |
 | `get_leaders`         | All ties for bat runs, strike rate, fours, sixes, bat boundaries, dots faced, credited wickets or lowest economy. Compare exact rates with positive denominators |
 | `get_player_stats`    | Named player's batting or bowling figures from the engine card                                                                                                   |
 | `get_over_stats`      | Over 1–20, most recent N completed overs or all highest scoring complete overs                                                                                   |
@@ -315,7 +315,11 @@ A general batting or bowling ranking can use runs or wickets respectively only w
 | `get_head_to_head`    | Named batter's bat runs and balls faced against a named bowler. Wides excluded                                                                                   |
 | `get_streaks`         | Consecutive attempts within an innings. Dots include scoreless wickets. Bat boundaries exclude all-run fours and byes                                            |
 | `compare_innings`     | Totals at an equal number of completed overs or for the same completed phase                                                                                     |
-| `get_delivery_events` | Latest ball, last six, four or wicket, exact sequence, or displayed post-ball overs label. Repeated labels require a sequence                                    |
+| `get_delivery_events` | Latest ball, last six, four or wicket, exact sequence, feed position or completed over                                                                           |
+
+The local API derives a feed position from the delivery's own innings. Subtract one from the stored legal count for a legal delivery and zero for an extra that did not advance it. Divide that prior count into groups of six and add one to the remainder for the attempted ball. A wide and the next legal ball can both be `15.4`. Ask lists every attempt through the captured sequence in order. If both innings contain the position, Ask requests the innings. An explicit sequence selects just that record. The planner cannot supply a replacement position or sequence.
+
+The sixth ball at `15.6` completes `16.0` overs. A request for `16.0` selects that legal delivery even after a wide. A score after 94 legal balls or `15.4` overs includes runs and wickets only through the 94th legal delivery. Evidence retains each sample's **completed** overs. The [recorded deployment](TESTING.md#public-release-on-27-december-2026) used completed overs for event lookup too and could miss attempted balls.
 
 Leaders, named figures, matchups, highest stands and overs, streaks and delivery lookups default to this game. The current innings is the default for the score, ordinary over and phase questions and aggregate extras. Explicit team and innings filters narrow the scope. All answers are rendered in code. Evidence gives the scope, source, checked range and up to four sample sequences per operation. A verified zero, absent event, unavailable statistic and service failure have different meanings. The model supplies no answer text, SQL or executable action. No answer cache or automatic retry is used.
 

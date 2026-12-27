@@ -45,6 +45,12 @@ const total = (rows: Fact[]) => rows.reduce((n, b) => n + b.totalRuns, 0)
 const legal = (rows: Fact[]) => rows.filter((b) => b.isLegal).length
 const batBoundary = (b: Fact) => !!b.boundaryType && b.runsBat > 0
 const manner = (b: Fact) => (b.wicketType === 'runOut' ? 'run out' : b.wicketType)
+// The feed numbers attempts from the legal count before the ball. Evidence
+// still shows the completed overs after it, even on a wide or a sixth ball.
+function deliveryLabel(b: Fact) {
+  const before = b.legalBalls - Number(b.isLegal)
+  return Math.floor(before / 6) + '.' + ((before % 6) + 1)
+}
 function detail(b: Fact) {
   let event = b.totalRuns ? runs(b.totalRuns) : 'dot ball'
   if (b.dismissedPlayer) event = b.dismissedPlayer + ' ' + manner(b)
@@ -244,6 +250,23 @@ function execute(q: Query, r: References, cards: Card[], rows: Fact[], proof: Ev
   }
   switch (q.name) {
     case 'get_match_state':
+      if (r.scoreAt !== undefined) {
+        const end = rows.findIndex((b) => b.isLegal && b.legalBalls === r.scoreAt)
+        if (end < 0) return missing('That legal ball has not been recorded in this innings.')
+        const played = rows.slice(0, end + 1)
+        record('Score at legal ball', played, [rows[end]!])
+        const wickets = played.filter((b) => b.wicketType).length
+        return answered(
+          c.battingTeam +
+            ' ' +
+            total(played) +
+            '/' +
+            wickets +
+            ' after ' +
+            overs(r.scoreAt) +
+            ' overs.',
+        )
+      }
       record('Scorecard', rows, rows.slice(-1))
       return state(c, m, q.teamRole)
     case 'get_leaders':
@@ -489,27 +512,41 @@ function execute(q: Query, r: References, cards: Card[], rows: Fact[], proof: Ev
     case 'get_delivery_events': {
       const selected = rows.filter((b) => {
         if (m === 'sequence') return b.seq === r.seq
-        if (m === 'label') return overs(b.legalBalls) === r.label
+        if (m === 'label')
+          return r.label?.endsWith('.0')
+            ? b.isLegal && overs(b.legalBalls) === r.label
+            : deliveryLabel(b) === r.label
         if (m === 'latest') return true
         if (m === 'wicket') return !!b.wicketType
         return batBoundary(b) && b.boundaryType === m
       })
-      if (m === 'label' && selected.length > 1) {
-        record('Repeated overs label', selected, selected)
-        return clarify(
-          'Several deliveries share that label. Ask by sequence, for example #' +
-            selected[0]!.seq +
-            '.',
-        )
-      }
       const b = selected.at(-1)
       if (!b) return empty('No matching delivery recorded in that scope.')
+      if (m === 'label') {
+        if (selected[0]!.innings !== b.innings)
+          return clarify('That position occurs in both innings. Which innings do you mean?')
+        // The simulator permits at most two consecutive illegal deliveries.
+        // Never silently trim a larger group to the four-sample evidence limit.
+        if (selected.length > 4)
+          return clarify(
+            'Several attempts used that position. Ask by sequence from #' +
+              selected[0]!.seq +
+              ' to #' +
+              b.seq +
+              '.',
+          )
+        record('Delivery log', selected, selected)
+        const attempts = selected.map((row) => '#' + row.seq + ' · ' + detail(row))
+        return answered(
+          'Innings ' + b.innings + ' · ' + r.label + ' · ' + attempts.join('. ') + '.',
+        )
+      }
       record('Delivery log', [b], [b])
       return answered(
         'Innings ' +
           b.innings +
           ' · ' +
-          overs(b.legalBalls) +
+          deliveryLabel(b) +
           ' (#' +
           b.seq +
           ') · ' +

@@ -134,6 +134,10 @@ describe('planner contract, separate from scoring', () => {
     ['How many sixes did Rao hit?', select('get_player_stats', 'runs', 'A. Rao')],
     ['How many wides in over 3?', select('get_extras', 'noBall')],
     ['What happened at 4.2?', select('get_delivery_events', 'latest')],
+    ['What happened at 15.4?', select('get_delivery_events', 'sequence')],
+    ['What happened at 15.6?', select('get_match_state', 'score')],
+    ['What happened on #94?', select('get_delivery_events', 'label')],
+    ['What was the score after 15.4 overs?', select('get_delivery_events', 'label')],
     ['Who has the most runs in over 26?', top],
   ] as const)('cannot redirect %s', (question, p) => {
     const refs = references(question, game)
@@ -479,6 +483,114 @@ describe('team questions from the captured batting order', () => {
   )
 })
 
+describe('delivery positions and completed overs', () => {
+  const wide = { kind: 'wide', completedRuns: 0 } as const
+  const noBall = { kind: 'noBall', completedRuns: 1 } as const
+  const position = select('get_delivery_events', 'label')
+  function ask(data: ReturnType<typeof fixtureGame>, question: string, raw = position) {
+    const { snapshot, rows } = data
+    const refs = references(question, snapshot.game)
+    if ('status' in refs) return answer(snapshot, [], refs)
+    return answer(snapshot, rows, checkPlan(plan.parse(raw), refs, snapshot.game), refs)
+  }
+
+  it('lists consecutive extras and the legal attempt in order without moving the preceding boundary', () => {
+    const data = fixtureGame([wide, noBall, six, dot, dot, dot, dot, wide, dot, wide])
+    expect(ask(data, 'What happened at 0.1?')).toMatchObject({
+      status: 'answered',
+      answer: expect.stringMatching(/0\.1.*#1 .*wide.*#2 .*no-ball.*#3 .*six/),
+      evidence: [
+        {
+          samples: [
+            { seq: 1, overs: '0.0' },
+            { seq: 2, overs: '0.0' },
+            { seq: 3, overs: '0.1' },
+          ],
+        },
+      ],
+    })
+    expect(ask(data, 'What happened at 0.6?')).toMatchObject({
+      answer: expect.stringMatching(/0\.6.*#8 .*wide.*#9 .*dot ball/),
+      evidence: [
+        {
+          from: 8,
+          through: 9,
+          samples: [
+            { seq: 8, overs: '0.5' },
+            { seq: 9, overs: '1.0' },
+          ],
+        },
+      ],
+    })
+    expect(ask(data, 'What happened at 1.0?')).toMatchObject({
+      answer: expect.stringMatching(/1\.0.*#9 .*dot ball/),
+      evidence: [{ from: 9, through: 9, samples: [{ seq: 9 }] }],
+    })
+    expect(ask(data, 'What happened at 1.1?').answer).toMatch(/#10 .*wide/)
+    for (const q of ['What was the score after 1.0 overs?', 'Score after 6 legal balls?']) {
+      expect(ask(data, q, score)).toMatchObject({
+        status: 'answered',
+        answer: 'Coast 10/0 after 1.0 overs.',
+        evidence: [{ from: 1, through: 9, samples: [{ seq: 9 }] }],
+      })
+    }
+    expect(ask(data, 'Score after 0.5 overs?', score).answer).toBe('Coast 9/0 after 0.5 overs.')
+    expect(ask(data, 'What is the current score?', score).answer).toBe(
+      'Coast 11/0 after 1.0 overs.',
+    )
+  })
+
+  it('keeps sixth balls, repeated innings positions and a winning extra in their own innings', () => {
+    const data = fixtureGame([...Array(120).fill(dot), wide])
+    for (const [label, seq] of [
+      ['0.6', 6],
+      ['15.6', 96],
+      ['19.6', 120],
+      ['20.0', 120],
+    ] as const) {
+      expect(ask(data, 'What happened at ' + label + ' in innings 1?')).toMatchObject({
+        status: 'answered',
+        evidence: [{ samples: [{ seq, innings: 1 }] }],
+      })
+    }
+    expect(ask(data, 'What happened at 0.1?')).toMatchObject({
+      status: 'clarify',
+      answer: expect.stringContaining('both innings'),
+      evidence: [],
+    })
+    expect(ask(data, 'What happened at 0.1 in the first innings?').answer).toMatch(/#1 .*dot ball/)
+    expect(ask(data, 'What happened at 0.1 in the second innings?')).toMatchObject({
+      answer: expect.stringMatching(/#121 .*wide/),
+      evidence: [{ samples: [{ seq: 121, innings: 2, overs: '0.0' }] }],
+    })
+    expect(ask(data, 'What happened at 0.2 in the second innings?')).toMatchObject({
+      status: 'empty',
+      evidence: [],
+    })
+    expect(ask(data, 'Score after 1 legal ball in the second innings?', score).status).toBe(
+      'missing',
+    )
+  })
+
+  it('rejects impossible labels, unplayed positions and attempts to supply a different sequence', () => {
+    const data = fixtureGame([wide])
+    for (const label of ['0.0', '15.7', '20.1', '21.0']) {
+      expect(ask(data, 'At ' + label + '?')).toMatchObject({ status: 'clarify', evidence: [] })
+    }
+    expect(ask(data, 'At 0.2?')).toMatchObject({ status: 'empty', evidence: [] })
+    expect(ask(data, 'At 0.1?', select('get_delivery_events', 'sequence'))).toMatchObject({
+      status: 'clarify',
+      evidence: [],
+    })
+    expect(
+      plan.safeParse({
+        status: 'answer',
+        operations: [{ ...position.operations[0], label: '1.0' }],
+      }).success,
+    ).toBe(false)
+  })
+})
+
 function calculate(
   name: Query['name'],
   metric: string,
@@ -570,7 +682,7 @@ describe('hand-scored facts with no planner', () => {
     expect(calculate('get_delivery_events', 'sequence', {}, fixture, 'Ball #4').answer).toContain(
       'four runs completed',
     )
-    expect(calculate('get_delivery_events', 'label', {}, fixture, 'At 0.0?').status).toBe('clarify')
+    expect(references('At 0.0?', game)).toMatchObject({ status: 'clarify' })
     expect(calculate('get_delivery_events', 'sequence', {}, fixture, 'Ball #2').answer).toContain(
       '#2',
     )

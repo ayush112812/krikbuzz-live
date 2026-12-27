@@ -97,6 +97,7 @@ const system = [
   ...names.map((name) => name + ' ' + metrics[name].join('|')),
   'player is a named batter, bowler a named bowler. Copy full names from mentions, else use empty strings.',
   'Use get_player_stats for an individual, get_leaders for rankings, get_extras for wides etc, get_delivery_events for a specific ball.',
+  'For events use label for over.ball (including .6 and .0), sequence only for an explicit ID. For a score after a legal ball count use get_match_state score.',
   'Most dot balls faced or played by a batter: get_leaders dotsFaced. Consecutive dots: get_streaks dots. Dots bowled: unsupported. Unclear role: clarify.',
   'Only the two named teams in the game are in scope. Clarify unknown or missing player names. Do not guess.',
   'The server binds teams, innings, periods and numbers. recent means last completed overs. Return only the plan.',
@@ -247,7 +248,23 @@ export function references(question: string, game: Game) {
   if (/\binnings\b/.test(text) && /\b(third|fourth|last|previous|next) innings\b/.test(text))
     return clarify('Choose the first or second innings of this game.')
   const sequence = /(?:\bseq(?:uence)?\s*#?|#)\s*(\d+)\b/.exec(text)
-  const label = /\b(\d{1,2}\.\d)\b/.exec(text)
+  const label = /\b(\d{1,2})\.(\d)\b/.exec(text)
+  if (label && !/^(?:(?:[0-9]|1[0-9])\.[1-6]|(?:[1-9]|1[0-9]|20)\.0)$/.test(label[0]))
+    return clarify('Use a delivery position from 0.1 to 19.6, a completed over or a sequence ID.')
+  // A score stops at the specified legal ball. A feed position can also
+  // include earlier attempts that did not advance the legal count.
+  const scoreQuestion = !comparing && /\b(score|total)\b/.test(text)
+  const counted = scoreQuestion ? /\bafter (\d+) legal (?:balls?|deliveries)\b/.exec(text) : null
+  const scoreLabel = scoreQuestion && label && /\b(?:at|after) \d{1,2}\.\d\b/.test(text)
+  if (scoreLabel && label[2] === '6')
+    return clarify('Use completed overs for a score, or ask what happened on the sixth ball.')
+  const scoreAt = counted
+    ? Number(counted[1])
+    : scoreLabel
+      ? Number(label[1]) * 6 + Number(label[2])
+      : undefined
+  if (scoreAt !== undefined && (scoreAt < 1 || scoreAt > 120 || sequence || (counted && label)))
+    return clarify('Specify one legal ball count from 1 to 120 for the score.')
   const phase = /\bpower ?play\b/.test(text)
     ? 'powerplay'
     : /\bmiddle\b/.test(text)
@@ -259,7 +276,9 @@ export function references(question: string, game: Game) {
     text,
   )
   const after = /\bafter (\w+) overs?\b/.exec(text)
-  const specified = /\bover (?:number )?(\d+)\b/.exec(text) ?? /\b(\w+) over\b/.exec(text)
+  // Do not parse the final digit of "15.4 over" as a separate over number.
+  const overText = label ? text.replace(label[0], '') : text
+  const specified = /\bover (?:number )?(\d+)\b/.exec(overText) ?? /\b(\w+) over\b/.exec(overText)
   const over = recent
     ? number(recent[1] ?? 'one')
     : after
@@ -271,12 +290,11 @@ export function references(question: string, game: Game) {
     return clarify('Choose an over from 1 to 20.')
   if (sequence && (!Number(sequence[1]) || Number(sequence[1]) > 2147483647))
     return clarify('Use a positive delivery sequence.')
-  if (label && (!/^(?:[0-9]|1[0-9]|20)\.[0-5]$/.test(label[1]!) || Number(label[1]) > 20))
-    return clarify('Use the displayed overs label or a delivery sequence.')
   const rest = text
     .replace(/\b(first|second|1st|2nd) innings\b|\binnings [12]\b/g, '')
     .replace(sequence?.[0] ?? '', '')
     .replace(label?.[0] ?? '', '')
+    .replace(counted?.[0] ?? '', '')
     .replace((recent ?? after ?? specified)?.[0] ?? '', '')
   if (
     /\d/.test(rest) ||
@@ -302,7 +320,8 @@ export function references(question: string, game: Game) {
     recent: !!recent,
     after: !!after,
     seq: sequence ? Number(sequence[1]) : undefined,
-    label: label?.[1],
+    label: scoreAt === undefined ? label?.[0] : undefined,
+    scoreAt,
     comparing,
   }
 }

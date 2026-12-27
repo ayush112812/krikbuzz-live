@@ -8,6 +8,9 @@ import { askSettings, capture, history } from '../../server/src/ask.js'
 import { groqProvider } from '../../server/src/groq.js'
 import { ProviderError, type Provider } from '../../server/src/inference.js'
 import { testStorage } from '../fixture.js'
+import { isolatedMatch } from '../match-fixture.js'
+import { advanceMatch, intervalMs } from '../../server/src/writer.js'
+import { deliveryLabel } from '../../client/src/over.js'
 import { cluster, eventually } from '../realtime/cluster.js'
 import { fixtureAsk, select } from '../ask/fixture.js'
 
@@ -182,6 +185,101 @@ it('grounds paraphrases at one snapshot and recomputes every tied leader on the 
     ).toEqual(Array(5).fill({ outcome: 'ok' }))
   } finally {
     await close()
+  }
+}, 30000)
+
+it('looks up feed positions through the captured attempt, including wides and sixth balls', async () => {
+  // This seed plays 93 legal deliveries before a wide, a six and two dots.
+  const match = await isolatedMatch(185857)
+  const settings = fixtureAsk()
+  const started = hold()
+  const resume = hold()
+  const send = vi.fn(async () => {
+    started.resolve()
+    await resume.promise
+    return { value: select('get_delivery_events', 'label') }
+  })
+  settings.provider.prepare = () => ({ reserved: 3200, send })
+  const app = createApp(
+    await testStorage(match.schema),
+    false,
+    undefined,
+    undefined,
+    undefined,
+    undefined,
+    settings,
+  )
+  const clock = Date.now()
+  const play = async (seq: number) => {
+    const step = await advanceMatch(match.db, 'demo', 'auto', new Date(clock + seq * intervalMs))
+    expect(step).toMatchObject({ kind: 'committed', seq })
+  }
+  async function lookup(position: string) {
+    const question = 'What happened at ' + position + ' in the first innings?'
+    const response = await app.inject({ method: 'POST', url, payload: { question } })
+    expect(response.statusCode).toBe(200)
+    return askResponse.parse(response.json())
+  }
+  try {
+    for (let seq = 1; seq <= 94; seq++) await play(seq)
+    const pending = lookup('15.4')
+    await started.promise
+    for (let seq = 95; seq <= 97; seq++) await play(seq)
+    resume.resolve()
+    const { balls } = (await app.inject('/api/matches/demo/balls?since=93')).json<{
+      balls: PublicBall[]
+    }>()
+    expect(balls.map((b) => [b.seq, deliveryLabel(b), b.overs, b.eventLabel])).toEqual([
+      [94, '15.4', '15.3', '1Wd'],
+      [95, '15.4', '15.4', '6'],
+      [96, '15.5', '15.5', '0'],
+      [97, '15.6', '16.0', '0'],
+    ])
+    const pinned = await pending
+    expect.soft(pinned).toMatchObject({
+      status: 'answered',
+      gameId: 1,
+      asOfSeq: 94,
+      answer: expect.stringMatching(/15\.4.*#94.*wide/),
+      evidence: [{ from: 94, through: 94, samples: [{ seq: 94, overs: '15.3' }] }],
+    })
+    expect(JSON.stringify(pinned)).not.toContain('#95')
+    expect.soft(await lookup('15.4')).toMatchObject({
+      status: 'answered',
+      asOfSeq: 97,
+      answer: expect.stringMatching(/15\.4.*#94.*wide.*#95.*six/),
+      evidence: [
+        {
+          from: 94,
+          through: 95,
+          samples: [
+            { seq: 94, overs: '15.3' },
+            { seq: 95, overs: '15.4' },
+          ],
+        },
+      ],
+    })
+    for (const label of ['15.6', '16.0']) {
+      expect.soft(await lookup(label)).toMatchObject({
+        status: 'answered',
+        answer: expect.stringMatching(/#97.*dot ball/),
+        evidence: [{ samples: [{ seq: 97, overs: '16.0' }] }],
+      })
+    }
+    send.mockResolvedValueOnce({ value: select('get_delivery_events', 'sequence') })
+    expect(await lookup('#94')).toMatchObject({
+      status: 'answered',
+      answer: expect.stringMatching(/#94.*wide/),
+      evidence: [{ samples: [{ seq: 94 }] }],
+    })
+    expect(send).toHaveBeenCalledTimes(5)
+    expect(
+      (await match.pool.query("select outcome from ai_requests where feature='ask'")).rows,
+    ).toEqual(Array(5).fill({ outcome: 'ok' }))
+  } finally {
+    resume.resolve()
+    await app.close()
+    await match.close()
   }
 }, 30000)
 
@@ -371,6 +469,7 @@ it('rejects empty punctuation before admission and explains absent fielder data 
 it('releases both pools and pins immutable evidence through a new delivery, innings and game change', async () => {
   let start = hold(),
     resume = hold()
+  let selection = latest
   const provider: Provider = {
     name: 'fixture',
     model: 'local',
@@ -379,7 +478,7 @@ it('releases both pools and pins immutable evidence through a new delivery, inni
       async send() {
         start.resolve()
         await resume.promise
-        return { value: latest }
+        return { value: selection }
       },
     }),
   }
@@ -422,6 +521,21 @@ it('releases both pools and pins immutable evidence through a new delivery, inni
     const rows = await history(c.db, second)
     expect(rows[0]?.seq).toBe(second.startSeq)
     expect(rows.at(-1)?.seq).toBe(253)
+    selection = select('get_delivery_events', 'label')
+    const opening = askResponse.parse((await ask('What happened at 0.1 in innings 1?')).json())
+    expect(opening).toMatchObject({
+      gameId: 2,
+      asOfSeq: 253,
+      status: 'answered',
+      evidence: [{ from: 251 }],
+    })
+    expect(opening.evidence[0]!.samples.every((b) => b.seq >= 251)).toBe(true)
+    selection = select('get_delivery_events', 'sequence')
+    expect(askResponse.parse((await ask('What happened on #1?')).json())).toMatchObject({
+      gameId: 2,
+      status: 'empty',
+      evidence: [],
+    })
   } finally {
     resume.resolve()
     await close()
