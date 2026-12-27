@@ -1,7 +1,7 @@
 import { hold } from '../moderation/fixture.js'
 import { setTimeout as delay } from 'node:timers/promises'
 import { expect, it, vi } from 'vitest'
-import { askResponse } from '@krikbuzz/shared'
+import { askResponse, type PublicBall } from '@krikbuzz/shared'
 import { createApp } from '../../server/src/app.js'
 import * as stats from '../../server/src/ask-stats.js'
 import { askSettings, capture, history } from '../../server/src/ask.js'
@@ -78,6 +78,69 @@ it('validates guests, optional bearer, match and input, keeps refusals available
     await close()
   }
 })
+
+it('answers both sides of the same game from the delivery log, independent of phrasing', async () => {
+  const settings = fixtureAsk()
+  settings.provider.prepare = (prompt) => ({
+    reserved: 3200,
+    async send() {
+      const { question } = JSON.parse(prompt.data)
+      return {
+        value: question.includes('wides')
+          ? select('get_extras', 'wide')
+          : select('get_match_state', 'wickets'),
+      }
+    },
+  })
+  const { c, app, ask, close } = await setup(settings)
+  try {
+    await c.tick(132)
+    const { balls } = (await app.inject('/api/matches/demo/balls?since=0')).json<{
+      balls: PublicBall[]
+    }>()
+    const [match] = (await app.inject('/api/matches')).json().matches
+    expect(match).toMatchObject({ gameId: 1, latestSeq: 132 })
+    expect(balls).toHaveLength(132)
+    for (const [i, team, wides, wickets] of [
+      [1, 'Hills', 5, 5],
+      [2, 'Coast', 0, 1],
+    ] as const) {
+      const deliveries = balls.filter((b) => b.innings === i)
+      const wideBalls = deliveries.filter((b) => b.extrasType === 'wide')
+      expect(wideBalls).toHaveLength(wides)
+      expect(wideBalls.reduce((n, b) => n + b.extrasRuns, 0)).toBe(wides)
+      expect(deliveries.filter((b) => b.isWicket)).toHaveLength(wickets)
+      expect(match.scorecard.innings[i - 1]).toMatchObject({
+        bowlingTeam: team,
+        extras: { wide: wides },
+        wickets,
+      })
+    }
+    for (const [question, expected, scope] of [
+      ['How many wides did Hills concede?', 'Wides conceded by Hills · 5 deliveries, 5 runs.', 1],
+      [
+        'How many wides were conceded by Hills?',
+        'Wides conceded by Hills · 5 deliveries, 5 runs.',
+        1,
+      ],
+      ['How many wickets did Hills take?', 'Hills have taken 5 wickets.', 1],
+      ['How many wickets did Coast take?', 'Coast have taken 1 wicket.', 2],
+      ['How many wides did Coast concede?', 'Wides conceded by Coast · 0 deliveries, 0 runs.', 2],
+    ] as const) {
+      const response = await ask(question)
+      expect(response.statusCode).toBe(200)
+      expect(askResponse.parse(response.json())).toMatchObject({
+        answer: expected,
+        status: 'answered',
+        gameId: 1,
+        asOfSeq: 132,
+        evidence: [{ scope: 'Innings ' + scope }],
+      })
+    }
+  } finally {
+    await close()
+  }
+}, 30000)
 
 it('releases both pools and pins immutable evidence through a new delivery, innings and game change', async () => {
   let start = hold(),

@@ -75,15 +75,17 @@ function leaders<T>(rows: T[], value: (x: T) => number, low = false) {
   const best = (low ? Math.min : Math.max)(...rows.map(value))
   return rows.filter((r) => value(r) === best)
 }
-function state(c: Card, m: string) {
+function state(c: Card, m: string, role: Query['teamRole']) {
   const { battingTeam: t, crease, requiredRunRate, ballsRemaining, runsNeeded } = c
   switch (m) {
     case 'score':
       return answered(t + ' ' + c.runs + '/' + c.wickets + ' after ' + c.overs + ' overs.')
-    case 'wickets':
-      return answered(
-        t + ' have lost ' + c.wickets + ' wicket' + (c.wickets === 1 ? '' : 's') + '.',
-      )
+    case 'wickets': {
+      if (!c.deliveries) return missing('That innings has not started yet.')
+      // Team totals include run-outs. Individual bowling figures exclude them.
+      const subject = role === 'bowling' ? c.bowlingTeam + ' have taken ' : t + ' have lost '
+      return answered(subject + count(c.wickets, 'wicket') + '.')
+    }
     case 'batting':
       return crease
         ? answered(crease.striker + ' is on strike with ' + crease.nonStriker + '.')
@@ -243,7 +245,7 @@ function execute(q: Query, r: References, cards: Card[], rows: Fact[], proof: Ev
   switch (q.name) {
     case 'get_match_state':
       record('Scorecard', rows, rows.slice(-1))
-      return state(c, m)
+      return state(c, m, q.teamRole)
     case 'get_leaders':
     case 'get_player_stats':
       return figures(q, cards, rows, record)
@@ -321,8 +323,11 @@ function execute(q: Query, r: References, cards: Card[], rows: Fact[], proof: Ev
         } as Record<string, string>
       )[m]!
       record(label, eligible, matches)
+      const perspective =
+        q.teamRole === 'bowling' ? ' conceded by ' + c.bowlingTeam : ' received by ' + c.battingTeam
       return answered(
         label +
+          (r.teams.length ? perspective : '') +
           (bowler ? ' off ' + bowler : '') +
           (r.over ? ' in over ' + r.over : '') +
           ' · ' +

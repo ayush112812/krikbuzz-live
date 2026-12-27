@@ -174,6 +174,9 @@ describe('planner contract, separate from scoring', () => {
       checkPlan(plan.parse(select('get_player_stats', 'runs', 'A. Rao')), bad, game),
     ).toMatchObject({ status: 'clarify' })
     expect(references('How many runs did B. Rao score?', game)).toMatchObject({ status: 'clarify' })
+    expect(references('How many wides did Australia concede?', game)).toMatchObject({
+      status: 'clarify',
+    })
   })
   it('leaves live Ask off and gives the adapter only the question, sides and mentioned names', async () => {
     const env = { ASK_PROVIDER: 'groq', GROQ_API_KEY: 'unused' }
@@ -207,6 +210,85 @@ describe('planner contract, separate from scoring', () => {
     })
     expect(body.reasoning_effort).toBe('low')
   })
+})
+
+describe('team questions from the captured batting order', () => {
+  const wickets = select('get_match_state', 'wickets')
+  const wides = select('get_extras', 'wide')
+  const chase = fixtureGame([...opening, ...Array(113).fill(dot), dot])
+  function ask(question: string, raw: ReturnType<typeof select>, data = chase) {
+    const { snapshot, rows } = data
+    const refs = references(question, snapshot.game)
+    if ('status' in refs) throw Error(refs.status)
+    return answer(snapshot, rows, checkPlan(plan.parse(raw), refs, snapshot.game), refs)
+  }
+
+  it.each([
+    ['How many wickets did Coast lose?', wickets, 'Coast have lost 2 wickets.', 1],
+    ['Wickets taken by Hills in the first innings?', wickets, 'Hills have taken 2 wickets.', 1],
+    ['How many wickets were lost by Hills?', wickets, 'Hills have lost 0 wickets.', 2],
+    ['How many wickets did Coast take in innings 2?', wickets, 'Coast have taken 0 wickets.', 2],
+    ['Wides received by Coast?', wides, 'Wides received by Coast · 1 delivery, 2 runs.', 1],
+    [
+      'How many wides did Hills receive?',
+      wides,
+      'Wides received by Hills · 0 deliveries, 0 runs.',
+      2,
+    ],
+    [
+      'How many wide runs did Hills concede?',
+      wides,
+      'Wides conceded by Hills · 1 delivery, 2 runs.',
+      1,
+    ],
+    ['Wides conceded by Coast?', wides, 'Wides conceded by Coast · 0 deliveries, 0 runs.', 2],
+  ] as const)('%s', (question, raw, expected, innings) => {
+    expect(ask(question, raw)).toMatchObject({
+      status: 'answered',
+      answer: expected,
+      evidence: [{ scope: 'Innings ' + innings }],
+    })
+  })
+  it('counts the run-out for the side but only the catch for the bowler', () => {
+    expect(ask('Wickets taken by Hills?', wickets).answer).toBe('Hills have taken 2 wickets.')
+    const result = ask(
+      'How many wickets did Khan take?',
+      select('get_player_stats', 'wickets', '', 'S. Khan'),
+    )
+    expect(result.answer).toBe('S. Khan · 1 wicket for 17 runs in 4.0 overs.')
+    expect(result.evidence[0]?.samples.map((b) => b.seq)).toEqual([8])
+  })
+  it('uses the reversed sides and distinguishes a future or empty chase from zero', () => {
+    const reversed = fixtureGame()
+    const g = reversed.snapshot.game
+    g.roster = { Coast: g.roster.Hills, Hills: g.roster.Coast }
+    const { battingTeam, bowlingTeam } = g.current
+    g.current = { ...g.current, battingTeam: bowlingTeam, bowlingTeam: battingTeam }
+    expect(ask('Wickets taken by Coast?', wickets, reversed).answer).toBe(
+      'Coast have taken 2 wickets.',
+    )
+    expect(ask('Wides received by Hills?', wides, reversed).answer).toBe(
+      'Wides received by Hills · 1 delivery, 2 runs.',
+    )
+    expect(ask('Wides conceded by Hills?', wides, reversed).status).toBe('missing')
+    const interval = fixtureGame([...opening, ...Array(113).fill(dot)])
+    expect(ask('How many wickets did Coast take?', wickets, interval).status).toBe('missing')
+    expect(ask('How many wides did Hills receive?', wides, interval).status).toBe('missing')
+  })
+  it.each([
+    ['How many wickets did Hills take?', score],
+    ['How many wides did Coast concede?', select('get_extras', 'noBall')],
+    ['How many wickets did Hills take in the second innings?', wickets],
+    ['Wides received by Hills in the first innings?', wides],
+    ['How many wickets did Hills take or lose?', wickets],
+    ['Hills wickets?', wickets],
+    ['Coast wides?', wides],
+  ] as const)(
+    'clarifies without executing a contradictory or ambiguous plan for %s',
+    (question, raw) => {
+      expect(ask(question, raw)).toMatchObject({ status: 'clarify', evidence: [] })
+    },
+  )
 })
 
 function calculate(

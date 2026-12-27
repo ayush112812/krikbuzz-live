@@ -88,7 +88,7 @@ function compatible({ name, metric: m, player, bowler }: Operation, r: Reference
       if (cue('needed')) return m === 'needed'
       if (cue('remaining')) return m === 'remaining' && /\b(balls?|deliveries)\b/.test(q)
       if (cue('wickets') && !/\bscore\b/.test(q))
-        return m === 'wickets' && !/\b(taken|took|bowler|in hand)\b/.test(q)
+        return m === 'wickets' && !/\b(bowlers?|in hand)\b/.test(q)
       return ['score', 'target', 'wickets', 'batting', 'bowling'].includes(m)
     case 'get_leaders':
       return (
@@ -153,8 +153,29 @@ function compatible({ name, metric: m, player, bowler }: Operation, r: Reference
   }
 }
 
-export type Query = Operation & { innings: 1 | 2 | 'game' }
-function scope(o: Operation, r: References, game: Game) {
+type TeamRole = 'batting' | 'bowling'
+export type Query = Operation & { innings: 1 | 2 | 'game'; teamRole?: TeamRole }
+
+// The same innings records the fielding side's wickets taken and the batting
+// side's wickets lost. Bind the perspective once for both selection and prose.
+function teamRole(o: Operation, r: References): TeamRole | null | undefined {
+  const wickets = o.name === 'get_match_state' && o.metric === 'wickets'
+  if (!wickets && o.name !== 'get_extras') return
+  const batting = wickets
+    ? /\b(lose|loses|losing|lost|fell|fallen|gire)\b/.test(r.text)
+    : /\b(receive[ds]?|receiving|got|get|earned|awarded)\b/.test(r.text)
+  const bowling = wickets
+    ? /\b(take[sn]?|taking|took|claim(?:ed|s)?|pick(?:ed)? up)\b/.test(r.text)
+    : /\b(concede[ds]?|conceding|bowl(?:s|ed|ing)?|deliver(?:s|ed)?|gave away|given away)\b/.test(
+        r.text,
+      )
+  if (batting && (bowling || o.bowler)) return null
+  if (batting) return 'batting'
+  if (bowling || o.bowler || /\bby\b/.test(r.text)) return 'bowling'
+  return r.teams.length ? null : 'batting'
+}
+
+function scope(o: Operation, r: References, game: Game, role?: TeamRole) {
   const { name, metric } = o
   const both = name === 'compare_innings'
   if (both) return 'game'
@@ -163,7 +184,7 @@ function scope(o: Operation, r: References, game: Game) {
     (!!o.bowler && !o.player) ||
     metric === 'bowling' ||
     (name === 'get_leaders' && ['wickets', 'economy'].includes(metric)) ||
-    (name === 'get_extras' && /\b(conceded|bowled|by)\b/.test(r.text))
+    role === 'bowling'
   const team = r.teams[0]
   // The chase may not exist yet. Derive the batting order from the captured game.
   const first = game.firstInnings ?? game.current
@@ -195,7 +216,9 @@ export function checkPlan(proposal: Plan, r: References, game: Game) {
   if (proposal.status === 'clarify') return clarify()
   const queries: Query[] = []
   for (const op of proposal.operations) {
-    const innings = scope(op, r, game)
+    const role = teamRole(op, r)
+    if (role === null) return clarify('Do you mean the batting side or the bowling side?')
+    const innings = scope(op, r, game, role)
     if (
       !innings ||
       !compatible(op, r) ||
@@ -221,7 +244,7 @@ export function checkPlan(proposal: Plan, r: References, game: Game) {
         op.name === 'get_phase_stats')
     )
       return clarify('Which innings do you mean?')
-    queries.push({ ...op, innings })
+    queries.push({ ...op, innings, ...(role && { teamRole: role }) })
   }
   return queries
 }

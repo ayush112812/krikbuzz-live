@@ -207,7 +207,7 @@ export function references(question: string, game: Game) {
   if (
     !teams.length &&
     !mentions.length &&
-    /\b(score (of|for) (?!this |the )|runs (did|has|by|for) |(has|did) \w+ (score|make|hit|take))/.test(
+    /\b(score (of|for) (?!this |the )|runs (did|has|by|for) |(has|have|did) (?!been )\w+ (score|make|hit|take|lose|lost|concede|receive))/.test(
       text,
     )
   )
