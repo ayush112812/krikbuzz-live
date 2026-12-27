@@ -1,5 +1,49 @@
 # Verification
 
+## Rankings, delivery display and offline upgrades
+
+These checks ran locally on Windows with Node 24.24.0, npm 11.21.3, PostgreSQL 17.9, Redis 7.4.8 and Edge. They used separate Compose volumes, remapped loopback ports and synthetic accounts. No live provider, production host or hosted CI was exercised. The installation and migration evidence below is from the earlier run. This change did not touch dependencies, setup, scoring, migrations or the saved record format.
+
+**Same snapshot before and after.** The fixture served the built client against the local API with a controlled planner. In game 1 at delivery 25 (4.1 overs), the independent scorecard showed P. Das on 30 from 18 and no bowler wickets. The explicit scoring question already worked. With matching leader plans, “best batsman” and “top bowler” originally produced generic clarification. Now the former reports the same 30 from 18 by runs and the latter reports no wickets by bowlers. A forced provider failure previously returned HTTP 503 on “best fielder”. Both fielding and catch questions now explain the missing catcher data without admission to inference. A lone question mark previously reached the route and got HTTP 400 with zero calls. The client now rejects it too. The original cause of any live outage is unknown.
+
+Run `npm.cmd run test:ask` with the local test services. The fixed-snapshot test compares both paraphrase pairs with the scorecard at delivery 90 (P. Das 58 from 48, G. Dev one wicket). A fresh request at 99 returns both S. Khan and G. Dev on one wicket. Five successful plans produced five accounting rows. The first focused pass exposed two rejections of explicit rate metrics and a TypeScript narrowing error. The corrected run passed 181/181. The unit and integration suites include the files in `test:ai`.
+
+**Feed.** Delivery six originally displayed 1.0 and a blank second over. It now displays 0.6 and the six markers for four runs while the total remains at 1.0. Returning to the top originally left the list at 24 while the cursor had reached 25. Home now follows 25. Explicit pause still requires Show latest. The synthetic chase of 165 went from 7/0 at 0.5 to 8/0 at 1.0, leaving 157 from 114. The ninth-over case went from 76/2 to 80/2 with eight markers for ten runs. Unit tests cover both strips, replacement positions, a free hit, 19.6, a winning wide and the independent prediction window.
+
+**Upgrade.** In a separate loopback run, the prior build matched all eight recorded public path hashes. A controlled tab saved delivery 6. After switching builds, the new worker waited until the old tab closed offline. Both offline launch and reload showed the same saved time, sequence and scorecard under the new UI. Reconnect requested cursor 6, replayed 7–13 once in order and followed 14 live. Only the six public assets were cached, the sole scorecard store was unchanged, and no draft was submitted. The first check assumed a literal space between the two flex items. After removing a stray separator, the check compared the rendered words across whitespace. The automated production suite separately tests a broken install, replacement assets and private data markers.
+
+**Reproduction on the revised client and API (`ffa36f1`).** With the [local test services](#local-verification) available, run the following individually. The server suite uses serial files and keeps the internal prediction load.
+
+```powershell
+npm.cmd run format:check
+npm.cmd run lint
+npm.cmd run typecheck
+npm.cmd run build
+npm.cmd run test:unit
+npm.cmd run test:contract
+npm.cmd run test:integration
+npm.cmd run test:ledger
+npm.cmd run test:live
+npm.cmd run test:distributed
+npm.cmd run test:combined -- --ask=normal
+$env:PLAYWRIGHT_CHANNEL = 'msedge'
+npm.cmd run test:e2e
+npm.cmd run test:pwa
+```
+
+Formatting, lint, type checks and build passed, with 365 unit and four contract passes. Edge passed 64 development and 12 production PWA cases including keyboard, wheel, emulated touch, widths from 320 to 1,366 pixels, paging focus, delayed commentary and saved scorecards. Physical devices remain unverified.
+
+The first integration run on the revised server passed 163/164. The disabled-provider guest and input test timed out at 5,035 ms during overlapping local checks. Cause unconfirmed. The unchanged isolated run passed 164/164 across 18 files, including that case in 1,140 ms. Prediction contention handled 7,268 submissions on the first run and 10,130 in isolation, accepting 78 and 79 respectively. Both runs had zero writer failures or retries. Maximum persisted gaps were 2,505 and 2,514 ms. The accounting check exercised 35,245 and 246,715 synthetic rows.
+
+| Two hubs, 25 clients each, sequences 218–267 | Live receipts | Max live upper bound (ms) | Max acknowledgement gap (ms) | Max persisted gap (ms) |
+| -------------------------------------------- | ------------: | ------------------------: | ---------------------------: | ---------------------: |
+| Delivery stream                              | 2,500 / 2,500 |                     35.35 |                     2,543.77 |                  2,520 |
+| Mixed traffic                                | 2,500 / 2,500 |                    448.31 |                     2,924.73 |                  2,517 |
+
+Maxima round up. Neither run had missing, duplicate, out-of-order, invalid or one-second ball frames. The mixed peak included a 430.69 ms commit bracket at delivery 222. Its longest acknowledgement interval left only about 75 ms under three seconds. Recheck under deployment conditions. Nine controlled Ask requests succeeded and 450 predictions covered nine windows (350 scored, 100 pending). Of 294 chats, 281 were accepted with all 14,050 copies received. Nine blocks and four timeouts were intentional. Slow moderation pushed one chat broadcast to 1,598.40 ms from submission. The one-second measurement above covers live balls.
+
+Single-client reconnect replayed deliveries 4–5 and continued live at 6. Two-hub recovery separately delivered 135 replay and 2,029 live receipts out of 2,164 expected, maximum live 163.41 ms. The deliberate Redis interruption logged connection failures, delivered all 30 expected receipts within 82.61 ms and drained the backlog.
+
 ## Team questions, first migration and prediction contention
 
 Local runs on Windows used Node 24.24.0, cached npm 11.6.2, PostgreSQL 17.9 and Redis 7.4.8. The default workstation npm failed separately. Tests used isolated Compose projects, fresh volumes, loopback port remapping and synthetic accounts. All model responses were controlled locally. These measurements do not establish live model behaviour or deployed latency.
