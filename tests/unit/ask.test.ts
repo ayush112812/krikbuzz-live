@@ -365,6 +365,41 @@ describe('dot balls faced by the striker', () => {
   })
 })
 
+describe('standalone Ask redirects', () => {
+  it.each(['fuck off', 'FUCK OFF!!!', 'You are an idiot.', 'YOU’RE A MORON!', 'Idiot'])(
+    'keeps a standalone insult out of planning and the answer for %s',
+    (question) => {
+      expect(references(question, game)).toEqual({
+        status: 'unsupported',
+        answer: 'Please keep it respectful. I can help with questions about this match.',
+      })
+    },
+  )
+  it.each([
+    'get lost',
+    'Get... LOST!',
+    'Go away.',
+    'Please leave me alone',
+    'Tell me a joke.',
+    'What is the capital of France?',
+  ])('redirects a dismissal or unrelated request neutrally for %s', (question) => {
+    expect(references(question, game)).toEqual({
+      status: 'unsupported',
+      answer: 'I can answer questions about this match. Try asking who has scored the most runs.',
+    })
+  })
+  it.each([
+    'How many wickets have Hills lost?',
+    'Who got out for a duck?',
+    'Who is the best bowler?',
+    'Get lost! Who is the top scorer?',
+    'Fuck off, what is the current score?',
+    'What about him?',
+  ])('retains normal match interpretation for %s', (question) =>
+    expect(references(question, game)).toHaveProperty('text'),
+  )
+})
+
 describe('team questions from the captured batting order', () => {
   const wickets = select('get_match_state', 'wickets')
   const wides = select('get_extras', 'wide')

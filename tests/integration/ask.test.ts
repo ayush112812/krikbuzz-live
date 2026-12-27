@@ -273,6 +273,77 @@ it('preserves joint wicket leaders for explicit and conventional rankings and cl
   }
 }, 30000)
 
+it('counts standalone redirects against the Ask limit without spending a planner call', async () => {
+  const settings = fixtureAsk()
+  const prepare = vi.spyOn(settings.provider, 'prepare')
+  const { c, ask, close } = await setup(settings)
+  try {
+    await c.tick()
+    for (const [question, expected] of [
+      ['fuck off', 'Please keep it respectful.'],
+      ['GET LOST!!', 'I can answer questions about this match.'],
+      ['What is the capital of France?', 'I can answer questions about this match.'],
+      ['You idiot!', 'Please keep it respectful.'],
+    ] as const) {
+      const response = await ask(question)
+      expect(response.statusCode).toBe(200)
+      expect(askResponse.parse(response.json())).toMatchObject({
+        status: 'unsupported',
+        answer: expect.stringContaining(expected),
+        evidence: [],
+        gameId: 1,
+        asOfSeq: 1,
+      })
+      expect(response.body.toLowerCase()).not.toContain(question.toLowerCase())
+    }
+    expect(prepare).not.toHaveBeenCalled()
+    expect((await c.pool.query('select * from ai_requests')).rowCount).toBe(0)
+    expect(askResponse.parse((await ask('Who is the best bowler?')).json())).toMatchObject({
+      status: 'clarify',
+      answer: 'Do you mean the most wickets taken or the lowest economy rate?',
+    })
+    expect((await ask('get lost')).statusCode).toBe(429)
+    expect(prepare).toHaveBeenCalledTimes(1)
+    expect((await c.pool.query('select outcome from ai_requests')).rows).toEqual([
+      { outcome: 'ok' },
+    ])
+  } finally {
+    await close()
+  }
+})
+
+it('preserves the planner and genuine failures for cricket questions, even with a rude preface', async () => {
+  const settings = fixtureAsk()
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce({ value: select('get_match_state', 'wickets') })
+    .mockResolvedValueOnce({ value: { status: 'clarify', operations: [] } })
+    .mockResolvedValueOnce({ value: select('get_leaders', 'runs') })
+    .mockRejectedValueOnce(new ProviderError('server'))
+  settings.provider.prepare = () => ({ reserved: 3200, send })
+  const { c, ask, close } = await setup(settings)
+  try {
+    await c.tick()
+    expect(askResponse.parse((await ask('How many wickets have Hills lost?')).json()).status).toBe(
+      'missing',
+    )
+    expect(askResponse.parse((await ask('Who got out for a duck?')).json()).status).toBe('clarify')
+    expect(askResponse.parse((await ask('Get lost! Who is the top scorer?')).json())).toMatchObject(
+      {
+        status: 'answered',
+        answer: 'Leader · A. Rao (1 run from 1 ball).',
+        asOfSeq: 1,
+      },
+    )
+    const failed = await ask('Fuck off, what is the current score?')
+    expect(failed.statusCode).toBe(503)
+    expect(failed.json()).not.toHaveProperty('answer')
+    expect(send).toHaveBeenCalledTimes(4)
+  } finally {
+    await close()
+  }
+})
+
 it('rejects empty punctuation before admission and explains absent fielder data without inference', async () => {
   const { c, ask, close } = await setup(fixtureAsk())
   try {

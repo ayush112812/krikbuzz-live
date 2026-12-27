@@ -1,3 +1,4 @@
+import { askRedirect } from '@krikbuzz/shared'
 import { z } from 'zod'
 import type { Game } from './cricket/game.js'
 import type { Prompt } from './inference.js'
@@ -131,16 +132,15 @@ function number(word: string) {
     Math.max(ordinal.indexOf(word), cardinal.indexOf(word)) + 1
   )
 }
-export const unsupported = {
-  status: 'unsupported',
-  answer:
-    'I can only verify recorded play in this game. I can’t establish that from the match data.',
-} as const
-const unknownFielders = {
-  status: 'unsupported',
-  answer:
-    'Caught dismissals are recorded, but the scorecard does not identify individual fielders or track their catches.',
-} as const
+function refusal(answer: string) {
+  return { status: 'unsupported', answer } as const
+}
+export const unsupported = refusal(
+  'I can only verify recorded play in this game. I can’t establish that from the match data.',
+)
+const unknownFielders = refusal(
+  'Caught dismissals are recorded, but the scorecard does not identify individual fielders or track their catches.',
+)
 export function clarify(
   answer = 'Please ask about one statistic and specify the player or innings you mean.',
 ) {
@@ -173,6 +173,8 @@ function players(text: string, game: Game) {
 // Bind literal references in code. The model cannot change the game, invent
 // a number, expand a period, sort arbitrarily or ask for another player's data.
 export function references(question: string, game: Game) {
+  const redirect = askRedirect(question)
+  if (redirect) return refusal(redirect)
   const text = question
     .toLowerCase()
     .replace(/['’]s\b/g, '')

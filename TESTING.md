@@ -46,6 +46,18 @@ Run `npm.cmd run test:ask` with the [isolated services](#local-verification). A 
 
 In the hand-counted fixture, a wide, a no-ball, a bye and a leg bye score team runs. Rao faces a dot at #5 and takes a single at #6. Das ties at #7 and leads with two on a scoreless catch at #8. After ten wickets Jain faces three dots at #18–20 in the chase. The separate database test holds the planner across #6. The request pinned at #5 keeps Das and Rao tied on one each (#2 and #5). Three fresh “played most dot ball” variants find Rao on two (#5 and #6). Sending `dots` as a leader metric still gives 503. The five attempts produce four successful ledger entries and one invalid entry, with no automatic retry.
 
+### Standalone Ask messages
+
+With the same services, run `npm.cmd run test:ask` and `npm.cmd run test:e2e -- tests/e2e/ask.spec.ts`. The controlled planner originally asked for more detail on an insult. The live region could echo an insult both during an edit and with the answer. The regression checks one card, an editable draft, an empty evidence list for the redirect and a fresh answer with evidence at #6 after an earlier answer at #5. It inspects the live region's text in Edge. Actual screen reader speech was not measured.
+
+Four standalone redirects produce no planner calls or ledger records. A fifth attempt for “best bowler” uses one controlled call and asks about wickets or economy. Attempt six returns 429. Separate tests keep team losses, a duck question, mixed input and a provider failure on their normal paths. These results use synthetic data and do not establish live model behavior.
+
+### Local verification of both changes
+
+The Windows run used Node 24.24.0, Edge, disposable PostgreSQL and Redis services and a tracked export with the changed files copied in. Offline installation failed inside the workstation npm's `minipass-flush`. The run used a separate copy of the installed dependencies with versions checked against the lockfile. Local Ask runs saw a test timeout and a database timeout during schema cleanup. The unchanged dot-ball suite passed 202/202 on repeat. With both changes the focused suite passed 221/221 and `npm.cmd run test:integration` passed 168/168.
+
+The initial inline redirect widened the inferred return type and failed type checking and build. A common refusal helper restored narrowing. The revised code passed formatting, lint, type checking, build and `npm.cmd test` (401 unit and four contract cases). The targeted rerun passed 192 Ask unit cases, 47 integration cases across Ask, capacity and inference, and eight Ask browser cases. These counts overlap. No live provider, real microphone or public service was exercised.
+
 ## Local release checks on 27 December 2026
 
 | Revision and environment                      | Command or workload                                                    | Result                                                                                                                                |

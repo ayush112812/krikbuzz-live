@@ -147,6 +147,66 @@ test('keeps captured rankings separate from edited questions and rejects punctua
   expect(posts).toBe(4)
 })
 
+test('replaces the last answer and never announces a standalone insult, even during edits', async ({
+  page,
+  play,
+}) => {
+  await play(5)
+  await open(page)
+  const panel = page.getByRole('region', { name: 'Ask the Match' })
+  const live = panel.locator('[role="status"][aria-atomic="true"]')
+  const card = live.getByRole('article')
+  const insult = 'FUCK OFF!!!'
+  const first = 'What is the current score?'
+  const last = 'What happened on the last delivery?'
+  const posts: string[] = []
+  const held = hold()
+  const resume = hold()
+  await page.route(path, async (route) => {
+    const q = route.request().postDataJSON().question
+    posts.push(q)
+    const response = await route.fetch()
+    if (q === insult) {
+      held.resolve()
+      await resume.promise
+    }
+    await route.fulfill({ response })
+  })
+  await ask(page, first)
+  await expect(card).toContainText(first)
+  await expect(card).toContainText('As of #5')
+  await ask(page, insult)
+  try {
+    await held.promise
+    await expect(card).toHaveCount(0)
+    await expect(question(page)).toHaveValue(insult)
+    await question(page).fill(last)
+    await expect(live).toContainText('Checking previous question')
+    await expect.soft(live).not.toContainText(/fuck off/i)
+  } finally {
+    resume.resolve()
+  }
+  await expect(card).toHaveCount(1)
+  await expect(card).toContainText('Previous question')
+  await expect.soft(live).not.toContainText(/fuck off|current score|See evidence/i)
+  await expect(live).toContainText('Please keep it respectful.')
+  await expect(button(page, 'Retry question')).toHaveCount(0)
+  await expect(question(page)).toHaveValue(last)
+  await play()
+  await question(page).press('Enter')
+  await expect(card).toContainText(last)
+  await expect(card).toContainText('As of #6')
+  await expect(live).not.toContainText(/respectful|previous question/i)
+  await card.getByText('See evidence').click()
+  await expect(card).toContainText('Checked #6')
+  await ask(page, 'get lost')
+  await expect(live).toContainText('Try asking who has scored the most runs.')
+  await expect(live).not.toContainText(/get lost|See evidence|last delivery/i)
+  await expect(question(page)).toHaveValue('get lost')
+  await expect(question(page)).toBeEditable()
+  expect(posts).toEqual([first, insult, last, 'get lost'])
+})
+
 test('a late reply crossing rollover keeps the submitted question and captured game', async ({
   page,
   play,

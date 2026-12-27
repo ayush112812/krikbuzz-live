@@ -1,5 +1,11 @@
 import { memo, useEffect, useRef, useState, type FormEvent } from 'react'
-import { askRequest, askResponse, questionLimit, type AskResponse } from '@krikbuzz/shared'
+import {
+  askRedirect,
+  askRequest,
+  askResponse,
+  questionLimit,
+  type AskResponse,
+} from '@krikbuzz/shared'
 import { useDictation } from './Dictation.js'
 
 const suggestions = [
@@ -30,7 +36,7 @@ function Answer({
         {previous && 'Previous question · '}
         {titles[result.status]}
       </p>
-      <p className="mt-2 text-sm text-slate-700">{question}</p>
+      {!askRedirect(question) && <p className="mt-2 text-sm text-slate-700">{question}</p>}
       <p className="mt-1 text-lg font-semibold">{result.answer}</p>
       <p className="mt-2 flex flex-wrap gap-x-2 text-sm text-slate-700">
         <b>
@@ -247,9 +253,7 @@ export const Ask = memo(function Ask({
       <div role="status" aria-atomic="true">
         {pending && (
           <p className="mt-4 text-sm wrap-anywhere">
-            {pending === question
-              ? 'Checking the match record…'
-              : 'Checking previous question · ' + pending}
+            {pending === question ? 'Checking the match record…' : 'Checking previous question…'}
           </p>
         )}
         {error && <p className="pick-status">{error}</p>}
