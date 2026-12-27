@@ -140,6 +140,8 @@ The owner completed a [paired comparison](TESTING.md#owner-comparison-and-select
 
 ## AI usage
 
+Codex reproduced and corrected team selection in Ask, the first local migration and prediction lock contention. The [regression results](TESTING.md#team-questions-first-migration-and-prediction-contention) compare both innings with recorded deliveries and keep failed contention runs alongside the results after the change.
+
 Codex implemented the offline shell, scorecard storage, reconnect handling and browser fixtures. The tests compare saved player figures with the local match record and inspect both browser stores for synthetic private data. No live model calls were used for this work.
 
 Codex reproduced a [shared-model incident](TESTING.md#groq-incident-and-local-repair), narrowed Groq error handling, added a second check for explicit personal abuse, and implemented compact editorial choices and one-time recap recovery. Codex added mocked Ask regressions for both a provider rejection and an invalid operation in a successful response.

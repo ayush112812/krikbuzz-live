@@ -1,5 +1,75 @@
 # Verification
 
+## Team questions, first migration and prediction contention
+
+Local runs on Windows used Node 24.24.0, cached npm 11.6.2, PostgreSQL 17.9 and Redis 7.4.8. The default workstation npm failed separately. Tests used isolated Compose projects, fresh volumes, loopback port remapping and synthetic accounts. All model responses were controlled locally. These measurements do not establish live model behaviour or deployed latency.
+
+**Ask.** The same seeded game (game 1 through delivery 132) ran before and after the change via `POST /api/matches/demo/ask`. The planner selected a metric without choosing an innings. The HTTP delivery history and both scorecards agreed on five first-innings wides for five runs and five wickets, then zero wides and one wicket. All responses had HTTP 200 and status `answered`, including the wrong ones.
+
+| Question                               | Before                        | After                                           |
+| -------------------------------------- | ----------------------------- | ----------------------------------------------- |
+| How many wides did Hills concede?      | Wides · 0 deliveries, 0 runs. | Wides conceded by Hills · 5 deliveries, 5 runs. |
+| How many wides were conceded by Hills? | Wides · 5 deliveries, 5 runs. | Wides conceded by Hills · 5 deliveries, 5 runs. |
+| How many wickets did Hills take?       | Hills have lost 1 wicket.     | Hills have taken 5 wickets.                     |
+| How many wickets did Coast take?       | Coast have lost 5 wickets.    | Coast have taken 1 wicket.                      |
+
+The old selector missed the active verb “concede” and treated team wickets as batting losses. `npm.cmd run test:ask` passed 162/162 after correcting a new player-format expectation and an intermediate subject check that misread “have been conceded”. Coverage includes reversed sides, a run-out, a two-run wide, an empty chase, inconsistent plans, enum failures, all three mobile suggestions and evidence pinned across rollover.
+
+**First migration.** On a fresh install the shared export was missing when the local migrator imported the schema. This reproduced with working npm. Building the shared workspace inside `db:migrate` resolved `ERR_MODULE_NOT_FOUND`. The CI smoke check runs before other builds. The production migration still runs compiled JavaScript.
+
+**Predictions.** A previous serial integration run passed 159/160. A database timeout required a writer retry with a 2,824 ms persisted gap. The unchanged focused rerun passed. For the following trials, run the command below three times serially with the test services up. Each trial uses six continuous submitters across two three-session pools, 60 fans and seven commits including settlement.
+
+```powershell
+node node_modules/vitest/vitest.mjs run --no-file-parallelism tests/integration/predictions.test.ts -t "makes progress through settlement"
+```
+
+| Trial    | Submissions | Accepted | Writer failures / retries | Longest acknowledgement gap (ms) | Longest persisted gap (ms) |
+| -------- | ----------: | -------: | ------------------------: | -------------------------------: | -------------------------: |
+| Before 1 |       2,615 |       78 |                     0 / 0 |                         2,551.13 |                      2,530 |
+| Before 2 |       1,529 |       78 |                     4 / 4 |                         3,042.39 |                      3,048 |
+| Before 3 |       1,201 |       78 |                     3 / 3 |                         3,160.45 |                      3,268 |
+| After 1  |       9,299 |       78 |                     0 / 0 |                         2,866.78 |                      2,843 |
+| After 2  |       8,892 |       78 |                     0 / 0 |                         2,523.27 |                      2,507 |
+| After 3  |       8,272 |       77 |                     0 / 0 |                         2,844.89 |                      2,593 |
+
+Both failures tripped `expect(failures).toBe(0)`. All seven errors were PostgreSQL lock timeouts (`55P03`). The simulator recovered each time. On successful attempts before the change, pool acquisition, lock query, commit acknowledgement and event-loop delay peaked at about 28, 207, 72 and 26 ms respectively. These timings cannot isolate disk latency. Repeated submissions for existing picks were joining the writer's match lock queue. A separate lock-holder test now verifies those repeats can be rejected without waiting. The writer timeout, retry policy, submission concurrency and scoring rules are unchanged. The test now also asserts the persisted intervals.
+
+**Regression run on `bb6d73c`.** Run these checks one at a time with the [test services](#local-verification) available. The unit and integration directories include every file listed in `test:ai`. The integration command disables file parallelism.
+
+```powershell
+npm.cmd run test:integration
+npm.cmd run lint
+npm.cmd run format:check
+npm.cmd run typecheck
+npm.cmd run build
+npm.cmd run test:unit
+npm.cmd run test:contract
+npm.cmd run test:cricket
+npm.cmd run test:persistence
+npm.cmd run test:contention
+npm.cmd run test:ledger
+npm.cmd run test:timing
+npm.cmd run test:live
+npm.cmd run test:distributed
+npm.cmd run test:combined -- --ask=normal
+$env:PLAYWRIGHT_CHANNEL = 'msedge'
+npm.cmd run test:e2e
+npm.cmd run test:pwa
+```
+
+All passed. The serial suite passed 162/162 across 18 files. The prediction trial handled 10,051 submissions with 77 accepted, zero writer failures or retries and maximum acknowledgement and persisted gaps of 2,521.56 and 2,504 ms. There were 345 unit and four contract passes. Edge passed 54 development and 12 production-build browser tests. Vite logged WebSocket resets at two development test boundaries. No browser assertion failed.
+
+Cricket checks covered 240,136 deliveries. Five persisted games retained sequences 1–1,218. The separate forced-lock check induced one expected timeout, scored the eight-run over for ten points and crossed rollover at 250–251 with gaps of 2,735 and 2,264 ms. The ledger check used 35,245 and 246,715 synthetic rows. The timing check measured 30 uninterrupted acknowledgement intervals with a maximum of 2,509.11 ms. The single-client reconnect replayed 4–5 and continued live at 6.
+
+| Two local hubs, sequences 218–267 | Live receipts | Max live upper bound (ms) | Max acknowledgement gap (ms) | Max persisted gap (ms) |
+| --------------------------------- | ------------: | ------------------------: | ---------------------------: | ---------------------: |
+| 25 clients per hub                | 2,500 / 2,500 |                    102.56 |                     2,549.01 |                  2,517 |
+| Same split with mixed traffic     | 2,500 / 2,500 |                     45.31 |                     2,556.17 |                  2,523 |
+
+Both runs compared each delivery with PostgreSQL, using the start of the commit bracket for the live upper bound. The table rounds maxima up. There were no missing, duplicate, out-of-order or invalid deliveries. Every live receipt took less than one second. The mixed run verified nine Ask replies, 450 picks across nine windows (350 scored, 100 pending) and 281 accepted chats with 14,050 receipts. Nine blocks and four moderation timeouts were deliberate.
+
+Recovery separately accounted for all 2,164 receipts, including 135 replayed and 2,029 live (within 50.10 ms live). During the isolated Redis outage test all 30 expected receipts arrived within 25.77 ms and the backlog drained.
+
 ## Offline scorecard
 
 On 27 December 2026 the local candidate `84347cc` ran on Windows, Node 24.24.0 and Edge with isolated PostgreSQL and Redis, seeded deliveries and fixture providers. Start the [test services](#local-verification), then run these checks separately.
