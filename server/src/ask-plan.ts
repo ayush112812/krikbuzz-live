@@ -126,6 +126,11 @@ export const unsupported = {
   answer:
     'I can only verify recorded play in this game. I can’t establish that from the match data.',
 } as const
+const unknownFielders = {
+  status: 'unsupported',
+  answer:
+    'Caught dismissals are recorded, but the scorecard does not identify individual fielders or track their catches.',
+} as const
 export function clarify(
   answer = 'Please ask about one statistic and specify the player or innings you mean.',
 ) {
@@ -178,6 +183,7 @@ export function references(question: string, game: Game) {
     )
   )
     return unsupported
+  if (/\b(fielders?|catch(?:es|er|ers)?)\b/.test(text)) return unknownFielders
   const mentions = players(text, game)
   for (const name of mentions) {
     const [initial, surname] = normalize(name).split(' ')
@@ -198,7 +204,7 @@ export function references(question: string, game: Game) {
   if (
     !teams.length &&
     !mentions.length &&
-    (/\b(for|of|against|by) (?!a\b|an\b|the\b|this\b|either\b|both\b|each\b|over\b|innings\b|dot\b|play\b|wickets?\b|runs?\b|deliveries\b|balls?\b|extras?\b|fours?\b|sixes\b|boundaries\b|wides?\b|no balls?\b|byes?\b|leg byes?\b)[a-z]+\b/.test(
+    (/\b(for|of|against|by) (?!a\b|an\b|the\b|this\b|either\b|both\b|each\b|over\b|innings\b|dot\b|play\b|wickets?\b|runs?\b|strike rate\b|economy\b|deliveries\b|balls?\b|extras?\b|fours?\b|sixes\b|boundaries\b|wides?\b|no balls?\b|byes?\b|leg byes?\b)[a-z]+\b/.test(
       text,
     ) ||
       /\b(?!what|who|how|team|side|batter|bowler|game|match)\w+['’]s\b/i.test(question))

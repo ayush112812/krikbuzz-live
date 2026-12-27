@@ -12,6 +12,7 @@ import {
   limits,
   logCall,
   prepare,
+  ProviderError,
   reserve,
   setting,
   type Provider,
@@ -182,6 +183,8 @@ export function registerAsk(
         const rows = Array.isArray(checked) ? await history(db, s) : []
         return askResponse.parse(answer(s, rows, checked, refs))
       } catch (error) {
+        if (error instanceof ProviderError && error.kind === 'invalid')
+          reply.header('X-Ask-Error', 'invalid-plan')
         if (error instanceof BudgetError && error.message !== 'cooldown')
           return reply.code(503).send({
             code: 'ASK_CAPACITY',

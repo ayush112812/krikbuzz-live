@@ -30,7 +30,39 @@ const dismissed = /\b(dismiss\w*|out|wickets?|fell|falls?)\b/
 const rate = /\b(rate|rrr|rr|crr)\b/
 const latest = /\b(last|latest|recent|previous)\b/
 
-function compatible({ name, metric: m, player, bowler }: Operation, r: References) {
+// Only an unqualified ranking may use a conventional metric. Leave all
+// qualifiers, including team, innings and named players, to the usual checks.
+function rankingDefault(r: References) {
+  if (r.mentions.length) return
+  const subject = r.text
+    .replace(/\.$/, '')
+    .replace(
+      / (in|of) (the |this )?(game|match|(?:first|second|1st|2nd|current|active|this) innings|innings [12])$/,
+      '',
+    )
+    .replace(/ (for|of) (\w+)$/, (suffix, _, side: string) =>
+      r.teams.some((t) => t.toLowerCase() === side) ? '' : suffix,
+    )
+  const role =
+    /^(?:who(?: is| was)? )?(?:the )?(?:best|top|leading) (batter|batsman|batswoman|bowler)$/.exec(
+      subject,
+    )?.[1]
+  if (role) return role === 'bowler' ? 'wickets' : 'runs'
+}
+
+function rankingHelp(q: string) {
+  if (/\bbowlers?\b/.test(q))
+    return clarify('Do you mean the most wickets taken or the lowest economy rate?')
+  if (/\b(batters?|batsm[ae]n|batswom[ae]n)\b/.test(q))
+    return clarify('Do you mean the most runs scored or the highest strike rate?')
+  return clarify()
+}
+
+function compatible(
+  { name, metric: m, player, bowler }: Operation,
+  r: References,
+  defaultMetric?: string,
+) {
   const { text: q, mentions, over, recent, phase, after, label, seq } = r
   const named = [player, bowler].filter(Boolean)
   if (named.length !== mentions.length || named.some((p, i) => p !== mentions[i])) return false
@@ -93,8 +125,10 @@ function compatible({ name, metric: m, player, bowler }: Operation, r: Reference
     case 'get_leaders':
       return (
         rank.test(q) &&
-        metric() &&
+        (defaultMetric ? m === defaultMetric : metric()) &&
         !/\bovers?\b/.test(q) &&
+        (!/\b(batters?|batsm[ae]n|batswom[ae]n)\b/.test(q) ||
+          !['economy', 'wickets'].includes(m)) &&
         (!/\bbowlers?\b/.test(q) || ['economy', 'wickets'].includes(m))
       )
     case 'get_player_stats':
@@ -154,7 +188,11 @@ function compatible({ name, metric: m, player, bowler }: Operation, r: Reference
 }
 
 type TeamRole = 'batting' | 'bowling'
-export type Query = Operation & { innings: 1 | 2 | 'game'; teamRole?: TeamRole }
+export type Query = Operation & {
+  innings: 1 | 2 | 'game'
+  teamRole?: TeamRole
+  defaultMetric?: 'runs' | 'wickets'
+}
 
 // The same innings records the fielding side's wickets taken and the batting
 // side's wickets lost. Bind the perspective once for both selection and prose.
@@ -213,7 +251,16 @@ function scope(o: Operation, r: References, game: Game, role?: TeamRole) {
 
 export function checkPlan(proposal: Plan, r: References, game: Game) {
   if (proposal.status === 'unsupported') return unsupported
-  if (proposal.status === 'clarify') return clarify()
+  const ranking = rank.test(r.text)
+  if (
+    ranking &&
+    /\b(not|except|excluding|without|never|least|fewest|worst|other than|rather than)\b|n['’]t\b/.test(
+      r.text,
+    )
+  )
+    return clarify('Please ask for one ranking without exclusions.')
+  if (proposal.status === 'clarify') return ranking ? rankingHelp(r.text) : clarify()
+  const defaultMetric = rankingDefault(r)
   const queries: Query[] = []
   for (const op of proposal.operations) {
     const role = teamRole(op, r)
@@ -221,10 +268,10 @@ export function checkPlan(proposal: Plan, r: References, game: Game) {
     const innings = scope(op, r, game, role)
     if (
       !innings ||
-      !compatible(op, r) ||
+      !compatible(op, r, defaultMetric) ||
       queries.some((q) => q.name === op.name && q.metric === op.metric)
     )
-      return clarify()
+      return ranking ? rankingHelp(r.text) : clarify()
     if (innings !== 'game' && (op.player || op.bowler)) {
       const first = game.firstInnings ?? game.current
       const batting = innings === 1 ? first.battingTeam : first.bowlingTeam
@@ -244,7 +291,12 @@ export function checkPlan(proposal: Plan, r: References, game: Game) {
         op.name === 'get_phase_stats')
     )
       return clarify('Which innings do you mean?')
-    queries.push({ ...op, innings, ...(role && { teamRole: role }) })
+    queries.push({
+      ...op,
+      innings,
+      ...(role && { teamRole: role }),
+      ...(defaultMetric && { defaultMetric }),
+    })
   }
   return queries
 }

@@ -1,5 +1,5 @@
 import { memo, useEffect, useRef, useState, type FormEvent } from 'react'
-import { askResponse, questionLimit, type AskResponse } from '@krikbuzz/shared'
+import { askRequest, askResponse, questionLimit, type AskResponse } from '@krikbuzz/shared'
 
 const suggestions = [
   'Who is the top scorer?',
@@ -14,17 +14,28 @@ const titles = {
   unsupported: 'Outside the match record',
 }
 
-function Answer({ result, question }: { result: AskResponse; question: string }) {
+function Answer({
+  result,
+  question,
+  previous,
+}: {
+  result: AskResponse
+  question: string
+  previous: boolean
+}) {
   return (
     <article className="mt-5 rounded-xl bg-emerald-50 p-4 wrap-anywhere">
       <p className="text-xs font-bold tracking-wide text-emerald-800 uppercase">
+        {previous && 'Previous question · '}
         {titles[result.status]}
       </p>
       <p className="mt-2 text-sm text-slate-700">{question}</p>
       <p className="mt-1 text-lg font-semibold">{result.answer}</p>
-      <p className="mt-2 text-sm text-slate-700">
-        Game {result.gameId} · Innings {result.innings} · {result.overs} ov · As of #
-        {result.asOfSeq}
+      <p className="mt-2 flex flex-wrap gap-x-2 text-sm text-slate-700">
+        <b>
+          Game {result.gameId} · Innings {result.innings} · {result.overs} ov
+        </b>
+        <span>As of #{result.asOfSeq}</span>
       </p>
       {!!result.evidence.length && (
         <details className="mt-2 border-t border-emerald-900/15 text-sm">
@@ -61,14 +72,16 @@ export const Ask = memo(function Ask({
   active,
   connected,
   matchId,
+  gameId,
 }: {
   active: boolean
   connected: boolean
   matchId: string
+  gameId: number
 }) {
   const [draft, edit] = useState('')
   const [result, setResult] = useState<{ question: string; result: AskResponse }>()
-  const [error, setError] = useState('')
+  const [failure, setFailure] = useState<{ question: string; message: string }>()
   const [pending, setPending] = useState('')
   const [wait, setWait] = useState(0)
   const input = useRef<HTMLInputElement>(null)
@@ -81,7 +94,9 @@ export const Ask = memo(function Ask({
   }, [wait])
 
   const question = draft.trim()
-  const disabled = !connected || !!wait || !question || pending === question
+  const error = failure?.question === question ? failure.message : undefined
+  const disabled =
+    !connected || !!wait || !askRequest.safeParse({ question }).success || pending === question
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (disabled) return
@@ -89,7 +104,8 @@ export const Ask = memo(function Ask({
     const current = new AbortController()
     request.current = current
     setPending(question)
-    setError('')
+    setFailure(undefined)
+    const setError = (message: string) => setFailure({ question, message })
     setResult(undefined)
     try {
       const res = await fetch('/api/matches/' + encodeURIComponent(matchId) + '/ask', {
@@ -113,6 +129,10 @@ export const Ask = memo(function Ask({
         }
         if (problem?.code === 'ASK_CAPACITY') {
           setError('Ask has reached its shared limit. Try again later.')
+          return
+        }
+        if (res.headers.get('X-Ask-Error') === 'invalid-plan') {
+          setError('The answer plan could not be verified. Try rephrasing your question.')
           return
         }
         setError(
@@ -159,7 +179,7 @@ export const Ask = memo(function Ask({
           value={draft}
           onChange={(e) => {
             edit(e.target.value)
-            setError('')
+            setFailure(undefined)
           }}
         />
         <button type="submit" className="primary mt-3" disabled={disabled}>
@@ -176,9 +196,20 @@ export const Ask = memo(function Ask({
         <p className="mt-3 text-sm">Reconnect to ask. Your draft is saved on this page.</p>
       )}
       <div role="status" aria-atomic="true">
-        {pending && <p className="mt-4 text-sm">Checking the match record…</p>}
+        {pending && (
+          <p className="mt-4 text-sm wrap-anywhere">
+            {pending === question
+              ? 'Checking the match record…'
+              : 'Checking previous question · ' + pending}
+          </p>
+        )}
         {error && <p className="pick-status">{error}</p>}
-        {result && <Answer {...result} />}
+        {result && (
+          <Answer
+            {...result}
+            previous={result.question !== question || result.result.gameId !== gameId}
+          />
+        )}
       </div>
       <h3 className="mt-5 text-sm font-semibold text-slate-600">Try a question</h3>
       <div className="suggestions">
@@ -188,7 +219,7 @@ export const Ask = memo(function Ask({
             className="min-h-11 rounded-xl border border-emerald-900/20 px-3 py-2 text-left text-sm font-semibold text-emerald-900 hover:bg-emerald-50"
             onClick={() => {
               edit(q)
-              setError('')
+              setFailure(undefined)
               input.current?.focus()
             }}
           >

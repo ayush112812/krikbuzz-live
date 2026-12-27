@@ -109,6 +109,99 @@ test('distinguishes refusal, clarification, rate limits, disconnect and retryabl
   await expect(page.getByText(/As of #1/)).toBeVisible()
 })
 
+test('keeps captured rankings separate from edited questions and rejects punctuation locally', async ({
+  page,
+  play,
+}) => {
+  await play(90)
+  await open(page)
+  let posts = 0
+  page.on('request', (r) => {
+    if (r.url().endsWith('/demo/ask')) posts++
+  })
+  for (const text of ['?', '！？', '...']) {
+    await question(page).fill(text)
+    await expect(button(page, 'Ask question')).toBeDisabled()
+    await question(page).press('Enter')
+  }
+  await question(page).fill('कितने रन?')
+  await expect(button(page, 'Ask question')).toBeEnabled()
+  await ask(page, 'Who is the best batsman?')
+  const result = page.getByRole('article')
+  await expect(result).toContainText('By runs scored · Leader · P. Das (58 runs from 48 balls)')
+  await expect(result).toContainText('Game 1 · Innings 1 · 14.1 ov')
+  await question(page).fill('Who is the top bowler?')
+  await expect(result).toContainText('Previous question')
+  await expect(result).toContainText('Who is the best batsman?')
+  expect(posts).toBe(1)
+  await question(page).press('Enter')
+  await expect(result).toContainText('By wickets taken · Leader · G. Dev')
+  await play(9)
+  await expect(result).toContainText('As of #90')
+  expect(posts).toBe(2)
+  await button(page, 'Ask question').click()
+  await expect(result).toContainText(/Tied for the lead.*S\. Khan.*G\. Dev/)
+  await expect(result).toContainText('As of #99')
+  await ask(page, 'Who has taken most catch?')
+  await expect(result).toContainText('does not identify individual fielders')
+  expect(posts).toBe(4)
+})
+
+test('a late reply crossing rollover keeps the submitted question and captured game', async ({
+  page,
+  play,
+}) => {
+  test.setTimeout(90000)
+  await play(249)
+  await open(page)
+  const held = hold(),
+    release = hold()
+  let calls = 0
+  await page.route(path, async (route) => {
+    calls++
+    const response = await route.fetch()
+    held.resolve()
+    await release.promise
+    await route.fulfill({ response })
+  })
+  await ask(page, 'What is the current score?')
+  await held.promise
+  await question(page).fill('Who is the best fielder?')
+  await expect(page.getByText(/Checking previous question/)).toBeVisible()
+  await play(2)
+  await expect(page.getByText('T20 · Game 2')).toBeVisible()
+  release.resolve()
+  const result = page.getByRole('article')
+  await expect(result).toContainText(
+    /Previous question.*What is the current score.*Game 1 · Innings 2.*As of #249/,
+  )
+  await expect(question(page)).toHaveValue('Who is the best fielder?')
+  expect(calls).toBe(1)
+})
+
+test('an invalid plan has a distinct message and retries only on request', async ({
+  page,
+  play,
+}) => {
+  await play(1)
+  await open(page)
+  await page.route(
+    path,
+    (route) =>
+      route.fulfill({
+        status: 503,
+        headers: { 'X-Ask-Error': 'invalid-plan' },
+        json: { error: 'untrusted detail' },
+      }),
+    { times: 1 },
+  )
+  await ask(page, 'What is the current score?')
+  await expect(page.getByText(/plan could not be verified/)).toBeVisible()
+  await expect(page.getByText(/untrusted detail/)).toHaveCount(0)
+  await button(page, 'Retry question').click()
+  await expect(page.getByText(/As of #1/)).toBeVisible()
+})
+
 test('reports unavailable configuration and shared capacity without displaying provider errors', async ({
   page,
   play,

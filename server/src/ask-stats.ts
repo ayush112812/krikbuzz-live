@@ -247,8 +247,12 @@ function execute(q: Query, r: References, cards: Card[], rows: Fact[], proof: Ev
       record('Scorecard', rows, rows.slice(-1))
       return state(c, m, q.teamRole)
     case 'get_leaders':
-    case 'get_player_stats':
-      return figures(q, cards, rows, record)
+    case 'get_player_stats': {
+      const result = figures(q, cards, rows, record)
+      if (!q.defaultMetric) return result
+      const basis = q.defaultMetric === 'runs' ? 'By runs scored' : 'By wickets taken'
+      return { ...result, answer: basis + ' · ' + result.answer }
+    }
     case 'get_over_stats':
     case 'get_phase_stats': {
       if (m === 'highest') {

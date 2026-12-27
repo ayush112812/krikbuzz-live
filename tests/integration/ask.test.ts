@@ -142,6 +142,73 @@ it('answers both sides of the same game from the delivery log, independent of ph
   }
 }, 30000)
 
+it('grounds paraphrases at one snapshot and recomputes every tied leader on the next request', async () => {
+  const { c, ask, app, close } = await setup(fixtureAsk())
+  try {
+    const card = async () => (await app.inject('/api/matches')).json().matches[0]
+    await c.tick(90)
+    const before = await card()
+    expect(before.latestSeq).toBe(90)
+    const first = before.scorecard.innings[0]
+    expect(first.batting.map((p: { runs: number }) => p.runs)).toEqual([55, 58, 0])
+    expect(first.bowling.map((p: { wickets: number }) => p.wickets)).toEqual([0, 0, 0, 0, 1])
+    const read = async (q: string, seq: number) => {
+      const response = await ask(q)
+      expect(response.statusCode).toBe(200)
+      const result = askResponse.parse(response.json())
+      expect(result).toMatchObject({
+        gameId: 1,
+        innings: 1,
+        asOfSeq: seq,
+        status: 'answered',
+        evidence: [{ through: seq }],
+      })
+      return result.answer
+    }
+    const scorer = await read('Who is the top scorer?', 90)
+    expect(scorer).toContain('P. Das (58 runs from 48 balls)')
+    expect(await read('Who is the best batsman?', 90)).toBe('By runs scored · ' + scorer)
+    const wickets = await read('Who is the top wicket taker?', 90)
+    expect(wickets).toContain('Leader · G. Dev (1 wicket')
+    expect(await read('Who is the top bowler?', 90)).toBe('By wickets taken · ' + wickets)
+    await c.tick(9)
+    expect(
+      (await card()).scorecard.innings[0].bowling.map((p: { wickets: number }) => p.wickets),
+    ).toEqual([1, 0, 0, 0, 1])
+    const tied = await read('Who is the top bowler?', 99)
+    expect(tied).toMatch(/Tied for the lead.*S\. Khan \(1 wicket.*G\. Dev \(1 wicket/)
+    expect(
+      (await c.pool.query("select outcome from ai_requests where feature='ask'")).rows,
+    ).toEqual(Array(5).fill({ outcome: 'ok' }))
+  } finally {
+    await close()
+  }
+}, 30000)
+
+it('rejects empty punctuation before admission and explains absent fielder data without inference', async () => {
+  const { c, ask, close } = await setup(fixtureAsk())
+  try {
+    for (const q of ['?', '。！？', '  ...  ']) expect((await ask(q)).statusCode).toBe(400)
+    for (const q of [
+      'Who is the best fielder?',
+      'Who has taken most catch?',
+      'Who took the most catches?',
+      'How many catches did Das take?',
+    ]) {
+      expect(askResponse.parse((await ask(q)).json())).toMatchObject({
+        status: 'unsupported',
+        answer: expect.stringContaining('does not identify individual fielders'),
+        evidence: [],
+      })
+    }
+    expect((await c.pool.query('select * from ai_requests')).rowCount).toBe(0)
+    expect((await ask(score)).statusCode).toBe(200)
+    expect((await ask(score)).statusCode).toBe(429)
+  } finally {
+    await close()
+  }
+})
+
 it('releases both pools and pins immutable evidence through a new delivery, innings and game change', async () => {
   let start = hold(),
     resume = hold()
@@ -553,6 +620,7 @@ it.each([400, 200])(
       await c.tick(1)
       const rejected = await ask(top)
       expect(rejected.statusCode).toBe(503)
+      expect(rejected.headers['x-ask-error']).toBe('invalid-plan')
       expect(rejected.json()).toEqual({ error: 'Ask temporarily unavailable. Please retry.' })
       expect(execute).not.toHaveBeenCalled()
       expect(names).toHaveLength(1)

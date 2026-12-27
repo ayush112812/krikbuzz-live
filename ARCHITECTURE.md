@@ -265,6 +265,8 @@ The server binds explicit roster, team, innings, phase, over, label and sequence
 
 For team totals the server binds a single perspective for both lookup and wording. Wickets taken and extras conceded belong to the bowling side. Wickets lost and extras received belong to the batting side. The captured opening card determines which innings that side played in the requested role. A conflicting innings or unclear team role requires clarification. A team wicket includes a run-out, while a bowler earns no credit for it. The extras result gives both delivery count and runs.
 
+A general batting or bowling ranking can use runs or wickets respectively only when the model selects the matching leader operation. The answer names that interpretation. Explicit metrics take precedence and conflicting plans require clarification. Fielder identities are absent from the delivery record, so the server can explain that limit before planning. Invalid model output retains the generic 503 body and sets `X-Ask-Error` to `invalid-plan` so the client can suggest rephrasing without exposing provider details.
+
 | Operation             | Calculation                                                                                                                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `get_match_state`     | Active score, wickets, crease, bowler, rates, target, runs needed and legal balls left                                                                           |

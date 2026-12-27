@@ -8,6 +8,14 @@ export const select = (name: string, metric: string, player = '', bowler = '') =
 })
 
 export type Mode = 'normal' | 'slow' | 'failed'
+const questions = new Map([
+  ['Who is the top scorer?', select('get_leaders', 'runs')],
+  ['Who is the best batsman?', select('get_leaders', 'runs')],
+  ['Who is the top bowler?', select('get_leaders', 'wickets')],
+  ['Who is the top wicket taker?', select('get_leaders', 'wickets')],
+  ['What is the current score?', select('get_match_state', 'score')],
+  ['What happened on the last delivery?', select('get_delivery_events', 'latest')],
+])
 export function fixtureAsk(mode: Mode = 'normal') {
   const provider: Provider = {
     name: 'fixture',
@@ -19,14 +27,7 @@ export function fixtureAsk(mode: Mode = 'normal') {
           await delay(mode === 'slow' ? 3400 : 125, undefined, { signal })
           if (mode === 'failed') throw new ProviderError('server')
           const { question } = JSON.parse(prompt.data)
-          const value =
-            question === 'Who is the top scorer?'
-              ? select('get_leaders', 'runs')
-              : question === 'What is the current score?'
-                ? select('get_match_state', 'score')
-                : question === 'What happened on the last delivery?'
-                  ? select('get_delivery_events', 'latest')
-                  : { status: 'clarify', operations: [] }
+          const value = questions.get(question) ?? { status: 'clarify', operations: [] }
           return { value, usage: { inputTokens: 740, outputTokens: 110 } }
         },
       }

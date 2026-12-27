@@ -123,6 +123,53 @@ describe('planner contract, separate from scoring', () => {
       status: 'clarify',
     })
   })
+  it.each([
+    ['Who is the best batsman?', 'runs', 'By runs scored · Leader · P. Das (14 runs from 6 balls)'],
+    [
+      'Who is the top bowler for Hills?',
+      'wickets',
+      'By wickets taken · Leader · S. Khan (1 wicket',
+    ],
+    ['Who is the best batter in the first innings?', 'runs', 'By runs scored'],
+    ['Who is the best batter by strike rate?', 'strikeRate', 'I. Bose (strike rate 600.00)'],
+    ['Who is the top bowler by economy?', 'economy', 'S. Khan (economy 17.00'],
+    ['Which batter hit the most sixes?', 'sixes', 'Tied for the lead'],
+  ])('names the ranking metric for %s', (question, metric, expected) => {
+    const refs = references(question, game)
+    if ('status' in refs) throw Error(refs.status)
+    const checked = checkPlan(plan.parse(select('get_leaders', metric)), refs, game)
+    expect(answer(fixture.snapshot, fixture.rows, checked, refs).answer).toContain(expected)
+  })
+  it.each([
+    ['Who is the best bowler by economy?', 'wickets'],
+    ['Who is the best batter by strike rate?', 'runs'],
+    ['Who is the best batsman?', 'wickets'],
+    ['Who is the top bowler?', 'economy'],
+    ['Who is the top scorer excluding Das?', 'runs'],
+    ['Who is the best bowler by wicket count, not economy?', 'economy'],
+    ['Who has the most wickets except Khan?', 'wickets'],
+    ['Who has the most wickets for Hills in the second innings?', 'wickets'],
+    ['Who is the best batsman against spin?', 'runs'],
+    ['Is Rao the best batsman?', 'runs'],
+  ])('never substitutes an incompatible ranking for %s', (question, metric) => {
+    const refs = references(question, game)
+    const checked =
+      'status' in refs ? refs : checkPlan(plan.parse(select('get_leaders', metric)), refs, game)
+    expect(checked).toMatchObject({ status: expect.stringMatching(/^(clarify|unsupported)$/) })
+  })
+  it('offers specific metrics when the planner needs clarification', () => {
+    for (const [q, options] of [
+      ['Who is the top bowler?', /wickets.*economy/],
+      ['Who is the best batsman?', /runs.*strike rate/],
+    ] as const) {
+      const refs = references(q, game)
+      if ('status' in refs) throw Error(refs.status)
+      expect(checkPlan({ status: 'clarify', operations: [] }, refs, game)).toMatchObject({
+        status: 'clarify',
+        answer: expect.stringMatching(options),
+      })
+    }
+  })
   it('requires a full name to distinguish two players with the same surname', () => {
     const other = {
       ...game,

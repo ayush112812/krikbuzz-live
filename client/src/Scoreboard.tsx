@@ -332,7 +332,7 @@ export function Scoreboard({
           />
         </div>
         <Feed match={match} commentary={commentary} />
-        <Ask matchId="demo" active={view === 'Ask'} connected={connected} />
+        <Ask matchId="demo" gameId={score.gameId} active={view === 'Ask'} connected={connected} />
         {visited.Chat && (
           <Chat
             {...account}
