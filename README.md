@@ -94,6 +94,8 @@ Chat starts read-only. To enable paid moderation locally when authorized, set `C
 
 ## Ask the Match
 
+**Voice input** is optional. On a supported browser, open the connected match directly over HTTPS or localhost. Read the notice before choosing **Use microphone**. Your browser may send audio to its speech service. Speak one short question. **Stop** requests the final words and **Cancel** discards the attempt. Review or edit the text, then select **Ask question**. You can restore the previous draft before submitting. If voice is unavailable or permission is denied, type or use the suggestions.
+
 Open **Ask**, choose an example or type a question, then press Enter. The live score continues while you wait. The answer stays labelled with the original game, innings, overs and sequence. Expand **See evidence** for the source and delivery references. A new submission supersedes a pending one. Switching views preserves the question on this page. No question is automatically resent.
 
 For a clear ranking, ask who scored the most runs or took the most wickets. For a general question about the best batter or bowler, Ask states the metric it used or asks which one you mean. Tied leaders share the result. Caught dismissals identify the batter and bowler. Individual catchers are unavailable.
@@ -147,6 +149,8 @@ The development profile stays restrictive. The continuous profile uses provider,
 The owner completed a [paired comparison](TESTING.md#owner-comparison-and-selected-routes) and [120-delivery Granite run](TESTING.md#owner-run-granite-endurance). The [opt-in profile](ops/ai-profile.example) uses Granite to select a delivery-specific line from verified choices, Groq 120B for questions and Groq 20B for moderation and innings recaps. The Groq free limits fall short of the [planned workload](OPERATIONS.md#capacity-and-spending-gates). Production inference stays off by default. Only mock runs belong in routine verification.
 
 ## AI usage
+
+Codex implemented browser dictation and tested the consent, editing and submission flow with simulated speech events. Real microphone and speech-service behavior remain unverified.
 
 Codex implemented ranking checks, question labels, feed and scorecard corrections, recap navigation and browser regressions. Synthetic scorecards exposed ambiguous ranking language. The answers state the metric and decline individual fielding claims because the delivery record omits catchers.
 

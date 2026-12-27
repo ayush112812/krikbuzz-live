@@ -1,5 +1,6 @@
 import { memo, useEffect, useRef, useState, type FormEvent } from 'react'
 import { askRequest, askResponse, questionLimit, type AskResponse } from '@krikbuzz/shared'
+import { useDictation } from './Dictation.js'
 
 const suggestions = [
   'Who is the top scorer?',
@@ -68,6 +69,8 @@ function Answer({
   )
 }
 
+type Draft = { text: string; gameId: number }
+
 export const Ask = memo(function Ask({
   active,
   connected,
@@ -79,7 +82,8 @@ export const Ask = memo(function Ask({
   matchId: string
   gameId: number
 }) {
-  const [draft, edit] = useState('')
+  const [draft, edit] = useState<Draft>({ text: '', gameId })
+  const [previousDraft, saveDraft] = useState<Draft>()
   const [result, setResult] = useState<{ question: string; result: AskResponse }>()
   const [failure, setFailure] = useState<{ question: string; message: string }>()
   const [pending, setPending] = useState('')
@@ -93,13 +97,33 @@ export const Ask = memo(function Ask({
     return () => clearTimeout(timer)
   }, [wait])
 
-  const question = draft.trim()
+  const voice = useDictation(active && connected, gameId, (text) => {
+    if (draft.text) saveDraft(draft)
+    edit({ text, gameId })
+    setFailure(undefined)
+    input.current?.focus()
+  })
+  function replace(next: Draft) {
+    // Typing or selecting an example takes precedence over any queued speech.
+    voice.cancel()
+    edit(next)
+    setFailure(undefined)
+  }
+  const question = draft.text.trim()
+  const changedGame = !!question && draft.gameId !== gameId
   const error = failure?.question === question ? failure.message : undefined
   const disabled =
-    !connected || !!wait || !askRequest.safeParse({ question }).success || pending === question
+    !connected ||
+    voice.busy ||
+    changedGame ||
+    !!wait ||
+    !askRequest.safeParse({ question }).success ||
+    pending === question
   async function submit(event: FormEvent) {
     event.preventDefault()
     if (disabled) return
+    voice.cancel()
+    saveDraft(undefined)
     request.current?.abort()
     const current = new AbortController()
     request.current = current
@@ -176,12 +200,37 @@ export const Ask = memo(function Ask({
           enterKeyHint="send"
           placeholder="Who hit the last six?"
           maxLength={questionLimit}
-          value={draft}
-          onChange={(e) => {
-            edit(e.target.value)
-            setFailure(undefined)
-          }}
+          value={draft.text}
+          onChange={(e) => replace({ text: e.target.value, gameId })}
         />
+        {voice.controls}
+        {previousDraft && (
+          <button
+            type="button"
+            className="min-h-11 text-sm font-semibold text-emerald-900 underline"
+            onClick={() => {
+              replace(previousDraft)
+              saveDraft(undefined)
+              input.current?.focus()
+            }}
+          >
+            Restore previous draft
+          </button>
+        )}
+        {changedGame && (
+          <div className="mt-2 text-sm">
+            <p role="status">
+              Game {draft.gameId} ended. Review this question for game {gameId}.
+            </p>
+            <button
+              type="button"
+              className="min-h-11 font-semibold text-emerald-900 underline"
+              onClick={() => replace({ text: draft.text, gameId })}
+            >
+              Use for game {gameId}
+            </button>
+          </div>
+        )}
         <button type="submit" className="primary mt-3" disabled={disabled}>
           {wait
             ? 'Retry in ' + wait + 's'
@@ -218,8 +267,7 @@ export const Ask = memo(function Ask({
             key={q}
             className="min-h-11 rounded-xl border border-emerald-900/20 px-3 py-2 text-left text-sm font-semibold text-emerald-900 hover:bg-emerald-50"
             onClick={() => {
-              edit(q)
-              setFailure(undefined)
+              replace({ text: q, gameId })
               input.current?.focus()
             }}
           >

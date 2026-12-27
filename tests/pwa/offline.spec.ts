@@ -5,6 +5,7 @@ import { liveScoreFromSnapshot, matchesResponse } from '@krikbuzz/shared'
 import { preview, type PreviewServer } from 'vite'
 import { test } from '../browser-server.js'
 import { hold } from '../moderation/fixture.js'
+import { mockSpeech, speech, verifySpeechMock } from '../speech.js'
 
 let server: PreviewServer
 let release: 'base' | 'broken' | 'next' = 'base'
@@ -390,6 +391,7 @@ test('no private cache entries, guest leakage or automatic submissions', async (
   play,
 }) => {
   const marker = 'Private' + randomUUID().slice(0, 8)
+  await mockSpeech(page)
   const email = marker + '@example.com'
   const password = randomUUID()
   const posts: string[] = []
@@ -424,10 +426,15 @@ test('no private cache entries, guest leakage or automatic submissions', async (
   await page.getByLabel('Your question').fill(marker + ' question?')
   await button(page, 'Ask question').click()
   await expect(page.getByRole('article')).toBeVisible()
+  await verifySpeechMock(page)
+  await button(page, 'Use microphone').click()
+  await speech(page, 'final', marker + ' spoken draft')
+  await expect(page.getByLabel('Your question')).toHaveValue(marker + ' spoken draft')
   await play()
   await verify(page, 3)
   await context.setOffline(true)
   await expect(connection(page)).toHaveText('Offline')
+  await expect(button(page, 'Use microphone')).toHaveCount(0)
   await page.getByLabel('Your question').fill(marker + ' draft')
   await expect(button(page, 'Ask question')).toBeDisabled()
   await page.getByLabel('Your question').press('Enter')
