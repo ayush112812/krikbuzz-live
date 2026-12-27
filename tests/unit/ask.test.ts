@@ -11,6 +11,8 @@ const fixture = fixtureGame()
 const { game } = fixture.snapshot
 const top = select('get_leaders', 'runs')
 const score = select('get_match_state', 'score')
+const dotQuestion = 'Which batsman has faced the most dot balls in the first innings?'
+const dotsFaced = select('get_leaders', 'dotsFaced')
 
 describe('planner contract, separate from scoring', () => {
   it.each([
@@ -25,6 +27,11 @@ describe('planner contract, separate from scoring', () => {
     ['Who is bowling?', select('get_match_state', 'bowling')],
     ['What’s the target?', select('get_match_state', 'target')],
     ['Which batter has hit the most sixes?', select('get_leaders', 'sixes')],
+    [dotQuestion, dotsFaced],
+    ['who has played most dot ball?', dotsFaced],
+    ['who has played most dot ball in 1st innings?', dotsFaced],
+    ['which batsman played most dot ball in 1st innings?', dotsFaced],
+    ['Which batter has the most dots?', dotsFaced],
     ['How many runs has Rao scored?', select('get_player_stats', 'runs', 'A. Rao')],
     ['Who has the best economy?', select('get_leaders', 'economy')],
     ['Who has the lowest economy?', select('get_leaders', 'economy')],
@@ -64,6 +71,10 @@ describe('planner contract, separate from scoring', () => {
   it.each([
     select('query_sql', 'runs'),
     select('get_match_state', 'sixes'),
+    select('get_leaders', 'dots'),
+    select('get_leaders', 'dotsBowled'),
+    select('get_streaks', 'dotsFaced'),
+    select('get_player_stats', 'dotsFaced'),
     { ...top, answer: 500 },
     { ...top, operations: [] },
     { ...top, status: 'unsupported' },
@@ -102,6 +113,13 @@ describe('planner contract, separate from scoring', () => {
   })
   it.each([
     ['Who is the top scorer?', score],
+    [dotQuestion, top],
+    [dotQuestion, select('get_streaks', 'dots')],
+    ['Who is the top scorer?', dotsFaced],
+    ['Which batter faced most dots in the powerplay?', dotsFaced],
+    ['Who faced the most dots for Hills in the first innings?', dotsFaced],
+    ['Who faced the most consecutive dot balls?', dotsFaced],
+    ['Who faced the most dots and scored the most runs?', dotsFaced],
     ['Who hit most sixes?', top],
     ['Who has the best economy?', top],
     ['Who has the highest economy?', select('get_leaders', 'economy')],
@@ -159,6 +177,7 @@ describe('planner contract, separate from scoring', () => {
   })
   it('offers specific metrics when the planner needs clarification', () => {
     for (const [q, options] of [
+      ['Who is the best bowler?', /wickets.*economy/],
       ['Who is the top bowler?', /wickets.*economy/],
       ['Who is the best batsman?', /runs.*strike rate/],
     ] as const) {
@@ -256,6 +275,93 @@ describe('planner contract, separate from scoring', () => {
       },
     })
     expect(body.reasoning_effort).toBe('low')
+    expect(
+      body.response_format.json_schema.schema.properties.operations.items.properties.metric.enum,
+    ).toContain('dotsFaced')
+    expect(body.messages[0].content).toContain('dotsFaced')
+  })
+})
+
+describe('dot balls faced by the striker', () => {
+  // Only legal balls with zero team runs count, including scoreless wickets.
+  // The two single byes switch the strike twice. The single at #6 brings Das back.
+  const tied = [
+    { kind: 'wide', completedRuns: 0 },
+    { kind: 'noBall', completedRuns: 0 },
+    { kind: 'bye', completedRuns: 1 },
+    { kind: 'legBye', completedRuns: 1 },
+    dot,
+    { kind: 'bat', completedRuns: 1 },
+    dot,
+  ] as const
+  const wicket = { kind: 'wicket', dismissal: 'caught' } as const
+  function ask(question = dotQuestion, data = fixtureGame([...tied]), raw: unknown = dotsFaced) {
+    const { snapshot, rows } = data
+    const refs = references(question, snapshot.game)
+    if ('status' in refs) return answer(snapshot, [], refs)
+    return answer(snapshot, rows, checkPlan(plan.parse(raw), refs, snapshot.game), refs)
+  }
+  it('counts the striker on each dot, even if the other batter was run out', () => {
+    const before = fixtureGame([...tied])
+    const atSeven = ask(dotQuestion, before)
+    expect(atSeven).toMatchObject({
+      status: 'answered',
+      asOfSeq: 7,
+      answer: 'Innings 1 · Tied for the lead · A. Rao and P. Das faced 1 dot ball each.',
+      evidence: [{ scope: 'Innings 1', from: 1, through: 7, samples: [{ seq: 5 }, { seq: 7 }] }],
+    })
+    const after = fixtureGame([...tied, wicket])
+    expect(ask(dotQuestion, after)).toMatchObject({
+      answer: 'Innings 1 · P. Das faced 2 dot balls.',
+      evidence: [{ through: 8, samples: [{ seq: 7 }, { seq: 8 }] }],
+    })
+    expect(ask(dotQuestion, fixture).answer).toContain('P. Das faced 2 dot balls')
+    const chase = fixtureGame([...tied, ...Array(10).fill(wicket), dot, dot, dot])
+    expect(ask('Who faced the most dots for Hills?', chase)).toMatchObject({
+      answer: 'Innings 2 · L. Jain faced 3 dot balls.',
+      evidence: [{ scope: 'Innings 2', from: 18, through: 20 }],
+    })
+    expect(ask('who has played most dot ball?', chase).answer).toBe(
+      'Game · L. Jain faced 3 dot balls.',
+    )
+    expect(ask(dotQuestion, chase).evidence[0]?.through).toBe(17)
+    expect(ask(dotQuestion, before)).toEqual(atSeven)
+  })
+  it('distinguishes no legal deliveries, no dots and a future innings', () => {
+    for (const n of [0, 2]) {
+      expect(ask(dotQuestion, fixtureGame(tied.slice(0, n)))).toMatchObject({
+        status: 'missing',
+        answer: expect.stringMatching(/no legal/i),
+      })
+    }
+    expect(ask(dotQuestion, fixtureGame(tied.slice(0, 4)))).toMatchObject({
+      status: 'empty',
+      answer: expect.stringMatching(/no dot balls/i),
+    })
+    expect(ask('Who faced the most dots in the second innings?').status).toBe('missing')
+  })
+  it('distinguishes a missing perspective from an unsupported bowling ranking', () => {
+    for (const raw of [dotsFaced, { status: 'clarify', operations: [] }]) {
+      expect(ask('Who has the most dot balls?', undefined, raw)).toMatchObject({
+        status: 'clarify',
+        answer: expect.stringMatching(/faced.*bowled/i),
+        evidence: [],
+      })
+    }
+    for (const q of ['Which bowler delivered the most dots?', 'Who bowled the most dot balls?']) {
+      expect(ask(q)).toMatchObject({
+        status: 'unsupported',
+        answer: expect.stringMatching(/bowled/i),
+        evidence: [],
+      })
+    }
+    expect(ask('Which bowler faced the most dots?').status).toBe('clarify')
+    expect(ask(dotQuestion, undefined, { status: 'unsupported', operations: [] }).status).toBe(
+      'unsupported',
+    )
+    expect(ask(dotQuestion, undefined, { status: 'clarify', operations: [] }).status).toBe(
+      'clarify',
+    )
   })
 })
 

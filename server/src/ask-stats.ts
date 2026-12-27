@@ -248,6 +248,33 @@ function execute(q: Query, r: References, cards: Card[], rows: Fact[], proof: Ev
       return state(c, m, q.teamRole)
     case 'get_leaders':
     case 'get_player_stats': {
+      if (m === 'dotsFaced') {
+        // Full player names are unique within the pinned game. A run-out can
+        // dismiss the other batter, so always credit the recorded striker.
+        const dots = rows.filter((b) => b.isLegal && b.totalRuns === 0)
+        const counts = new Map<string, number>()
+        for (const b of dots) counts.set(b.batter, (counts.get(b.batter) ?? 0) + 1)
+        const best = leaders([...counts], ([, n]) => n)
+        const names = best.map(([name]) => name)
+        record(
+          'Legal balls with zero team runs, including wickets',
+          rows,
+          dots.filter((b) => names.includes(b.batter)),
+        )
+        if (!legal(rows)) return missing(scope + ' · No legal deliveries yet.')
+        if (!best.length) return empty(scope + ' · No dot balls recorded.')
+        const tied = names.length > 1
+        const who = new Intl.ListFormat('en').format(names)
+        return answered(
+          scope +
+            ' · ' +
+            (tied ? 'Tied for the lead · ' : '') +
+            who +
+            ' faced ' +
+            count(best[0]![1], 'dot ball') +
+            (tied ? ' each.' : '.'),
+        )
+      }
       const result = figures(q, cards, rows, record)
       if (!q.defaultMetric) return result
       const basis = q.defaultMetric === 'runs' ? 'By runs scored' : 'By wickets taken'

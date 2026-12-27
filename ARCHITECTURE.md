@@ -305,7 +305,7 @@ A general batting or bowling ranking can use runs or wickets respectively only w
 | Operation             | Calculation                                                                                                                                                      |
 | --------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `get_match_state`     | Active score, wickets, crease, bowler, rates, target, runs needed and legal balls left                                                                           |
-| `get_leaders`         | All tied leaders for bat runs, strike rate, fours, sixes, bat boundaries, credited wickets or lowest economy. Compare unrounded rates with positive denominators |
+| `get_leaders`         | All ties for bat runs, strike rate, fours, sixes, bat boundaries, dots faced, credited wickets or lowest economy. Compare exact rates with positive denominators |
 | `get_player_stats`    | Named player's batting or bowling figures from the engine card                                                                                                   |
 | `get_over_stats`      | Over 1–20, most recent N completed overs or all highest scoring complete overs                                                                                   |
 | `get_phase_stats`     | Powerplay 1–6, middle 7–15 or death 16–20, marking partial periods                                                                                               |
@@ -318,6 +318,8 @@ A general batting or bowling ranking can use runs or wickets respectively only w
 | `get_delivery_events` | Latest ball, last six, four or wicket, exact sequence, or displayed post-ball overs label. Repeated labels require a sequence                                    |
 
 Leaders, named figures, matchups, highest stands and overs, streaks and delivery lookups default to this game. The current innings is the default for the score, ordinary over and phase questions and aggregate extras. Explicit team and innings filters narrow the scope. All answers are rendered in code. Evidence gives the scope, source, checked range and up to four sample sequences per operation. A verified zero, absent event, unavailable statistic and service failure have different meanings. The model supplies no answer text, SQL or executable action. No answer cache or automatic retry is used.
+
+For `get_leaders` with `dotsFaced`, count legal deliveries with zero team runs by the striker's full roster name. Names are unique in a game. A scoreless wicket counts even when the non-striker is run out. Wides, no-balls, byes and leg byes do not count. No legal deliveries gives `missing`. Legal deliveries without a dot give `empty`. The evidence spans the selected deliveries and samples only leaders' dots. A ranking without a clear batting or bowling perspective needs clarification. Dots bowled are outside this ranking. Use `get_streaks` with `dots` for consecutive dots across batters in an innings.
 
 ## Authentication
 

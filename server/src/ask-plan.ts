@@ -14,7 +14,16 @@ const metrics = {
     'requiredRate',
     'remaining',
   ],
-  get_leaders: ['runs', 'strikeRate', 'fours', 'sixes', 'boundaries', 'wickets', 'economy'],
+  get_leaders: [
+    'runs',
+    'strikeRate',
+    'fours',
+    'sixes',
+    'boundaries',
+    'dotsFaced',
+    'wickets',
+    'economy',
+  ],
   get_player_stats: [
     'batting',
     'runs',
@@ -87,6 +96,7 @@ const system = [
   ...names.map((name) => name + ' ' + metrics[name].join('|')),
   'player is a named batter, bowler a named bowler. Copy full names from mentions, else use empty strings.',
   'Use get_player_stats for an individual, get_leaders for rankings, get_extras for wides etc, get_delivery_events for a specific ball.',
+  'Most dot balls faced or played by a batter: get_leaders dotsFaced. Consecutive dots: get_streaks dots. Dots bowled: unsupported. Unclear role: clarify.',
   'Only the two named teams in the game are in scope. Clarify unknown or missing player names. Do not guess.',
   'The server binds teams, innings, periods and numbers. recent means last completed overs. Return only the plan.',
 ].join('\n')

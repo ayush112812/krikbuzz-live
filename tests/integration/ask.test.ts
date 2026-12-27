@@ -185,6 +185,94 @@ it('grounds paraphrases at one snapshot and recomputes every tied leader on the 
   }
 }, 30000)
 
+it('pins a dot-ball tie before planning and rejects an invalid leader metric without retry', async () => {
+  const question = 'Which batsman has faced the most dot balls in the first innings?'
+  const settings = fixtureAsk()
+  const started = hold()
+  const resume = hold()
+  const send = vi.fn(async () => {
+    started.resolve()
+    await resume.promise
+    return { value: select('get_leaders', 'dotsFaced') }
+  })
+  settings.provider.prepare = () => ({ reserved: 3200, send })
+  const { c, ask, close } = await setup(settings)
+  try {
+    await c.tick(5)
+    const pending = Promise.resolve(ask(question))
+    await started.promise
+    await c.tick()
+    resume.resolve()
+    const first = await pending
+    expect([first.statusCode, first.headers['x-ask-error']]).toEqual([200, undefined])
+    expect(askResponse.parse(first.json())).toMatchObject({
+      gameId: 1,
+      asOfSeq: 5,
+      status: 'answered',
+      answer: expect.stringMatching(/Tied.*P\. Das and A\. Rao faced 1 dot ball each/),
+      evidence: [{ scope: 'Innings 1', from: 1, through: 5, samples: [{ seq: 2 }, { seq: 5 }] }],
+    })
+    for (const q of [
+      'who has played most dot ball?',
+      'who has played most dot ball in 1st innings?',
+      'which batsman played most dot ball in 1st innings?',
+    ]) {
+      expect(askResponse.parse((await ask(q)).json())).toMatchObject({
+        asOfSeq: 6,
+        status: 'answered',
+        answer: expect.stringContaining('A. Rao faced 2 dot balls'),
+        evidence: [
+          {
+            scope: q.includes('1st') ? 'Innings 1' : 'Game',
+            through: 6,
+            samples: [{ seq: 5 }, { seq: 6 }],
+          },
+        ],
+      })
+    }
+    send.mockResolvedValueOnce({ value: select('get_leaders', 'dots') })
+    const invalid = await ask(question)
+    expect(invalid.statusCode).toBe(503)
+    expect(invalid.headers['x-ask-error']).toBe('invalid-plan')
+    expect(invalid.json()).not.toHaveProperty('answer')
+    expect(send).toHaveBeenCalledTimes(5)
+    const ledger = await c.pool.query(
+      "select outcome from ai_requests where feature='ask' order by started_at",
+    )
+    expect(ledger.rows.map((r) => r.outcome)).toEqual(['ok', 'ok', 'ok', 'ok', 'invalid'])
+  } finally {
+    resume.resolve()
+    await close()
+  }
+})
+
+it('preserves joint wicket leaders for explicit and conventional rankings and clarifies best bowler', async () => {
+  const settings = fixtureAsk()
+  const send = vi.fn(async () => ({ value: select('get_leaders', 'wickets') }))
+  settings.provider.prepare = (prompt) => ({
+    reserved: 3200,
+    send:
+      JSON.parse(prompt.data).question === 'Who is the best bowler?'
+        ? async () => ({ value: { status: 'clarify', operations: [] } })
+        : send,
+  })
+  const { c, ask, close } = await setup(settings)
+  try {
+    await c.tick(99)
+    const top = askResponse.parse((await ask('Who is the top bowler?')).json())
+    const explicit = askResponse.parse((await ask('Who has taken the most wickets?')).json())
+    expect(explicit.answer).toMatch(/^Tied for the lead.*S\. Khan \(1 wicket.*G\. Dev \(1 wicket/)
+    expect(top.answer).toBe('By wickets taken · ' + explicit.answer)
+    expect(askResponse.parse((await ask('Who is the best bowler?')).json())).toMatchObject({
+      status: 'clarify',
+      answer: 'Do you mean the most wickets taken or the lowest economy rate?',
+    })
+    expect(send).toHaveBeenCalledTimes(2)
+  } finally {
+    await close()
+  }
+}, 30000)
+
 it('rejects empty punctuation before admission and explains absent fielder data without inference', async () => {
   const { c, ask, close } = await setup(fixtureAsk())
   try {

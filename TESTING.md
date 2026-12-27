@@ -38,6 +38,14 @@ Game 106 innings two ended at 25,528 with a failed recap after three invalid out
 
 Normal worker activity continued. The release checks initiated zero additional paid inference. Historical provider trials and cost projections below belong to their original workloads.
 
+## Local Ask regressions after the public release
+
+### Dot-ball leaders
+
+Run `npm.cmd run test:ask` with the [isolated services](#local-verification). A controlled `get_leaders` plan with `dotsFaced` for “Which batsman has faced the most dot balls in the first innings?” originally failed local validation with HTTP 503 and `X-Ask-Error: invalid-plan`. The provider schema also lacked this metric. This simulation cannot identify the cause of a past live error. With the new metric the same request reserves 3,697 units instead of 3,522 using the adapter's byte-based estimate and a 512-token output ceiling. The adapter reserves capacity before usage is known.
+
+In the hand-counted fixture, a wide, a no-ball, a bye and a leg bye score team runs. Rao faces a dot at #5 and takes a single at #6. Das ties at #7 and leads with two on a scoreless catch at #8. After ten wickets Jain faces three dots at #18–20 in the chase. The separate database test holds the planner across #6. The request pinned at #5 keeps Das and Rao tied on one each (#2 and #5). Three fresh “played most dot ball” variants find Rao on two (#5 and #6). Sending `dots` as a leader metric still gives 503. The five attempts produce four successful ledger entries and one invalid entry, with no automatic retry.
+
 ## Local release checks on 27 December 2026
 
 | Revision and environment                      | Command or workload                                                    | Result                                                                                                                                |

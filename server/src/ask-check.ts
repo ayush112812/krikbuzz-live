@@ -22,7 +22,7 @@ const cues: Record<string, RegExp> = {
   noBall: /\bno ?balls?\b/,
   bye: /\bbyes?\b/,
   legBye: /\bleg ?byes?\b/,
-  dots: /\bdots?\b/,
+  dots: /\b(?:dots?|dotballs?)\b/,
 }
 const rank = /\b(top|best|most(?! recent)|highest|lead\w*|zyada|maximum|greatest|lowest economy)\b/
 const consecutive = /\b(streak|consecutive|successive|longest|sequence|row|back to back|straight)\b/
@@ -51,6 +51,10 @@ function rankingDefault(r: References) {
 }
 
 function rankingHelp(q: string) {
+  if (cues.dots!.test(q))
+    return clarify(
+      'Do you want the batter who faced the most dot balls in this game or in one innings?',
+    )
   if (/\bbowlers?\b/.test(q))
     return clarify('Do you mean the most wickets taken or the lowest economy rate?')
   if (/\b(batters?|batsm[ae]n|batswom[ae]n)\b/.test(q))
@@ -81,6 +85,7 @@ function compatible(
   if (rank.test(q) && !['get_leaders', 'get_over_stats', 'get_partnerships'].includes(name))
     return false
   const cue = (key: string) => cues[key]!.test(q)
+  if (cue('dots') && m !== 'dotsFaced' && m !== 'dots') return false
   const extra = ['legBye', 'bye', 'noBall', 'wide', 'extras'].find(cue)
   if (extra && name !== 'get_extras') return false
   if (/\b(partnerships?|stand)\b/.test(q) && name !== 'get_partnerships') return false
@@ -100,6 +105,13 @@ function compatible(
   )
     return false
   const metric = () => {
+    if (m === 'dotsFaced')
+      return (
+        cue('dots') &&
+        !consecutive.test(q) &&
+        !rate.test(q) &&
+        !['runs', 'wickets', 'economy', 'sixes', 'fours', 'boundaries', 'strikeRate'].some(cue)
+      )
     if (cue('strikeRate')) return m === 'strikeRate'
     if (cue('economy')) return m === 'economy' && !/\b(highest|maximum)\b/.test(q)
     if (/\b(concede\w*|gave away|given away)\b/.test(q)) return m === 'bowling'
@@ -250,8 +262,23 @@ function scope(o: Operation, r: References, game: Game, role?: TeamRole) {
 }
 
 export function checkPlan(proposal: Plan, r: References, game: Game) {
-  if (proposal.status === 'unsupported') return unsupported
   const ranking = rank.test(r.text)
+  if (ranking && cues.dots!.test(r.text) && !consecutive.test(r.text)) {
+    const batting =
+      /\b(batters?|batsm[ae]n|batswom[ae]n|batting|strikers?|face[ds]?|facing|play(?:ed|s|ing)?)\b/.test(
+        r.text,
+      )
+    const bowling = /\b(bowl(?:ers?|ed|ing|s)?|deliver(?:ed|ing|s)?)\b/.test(r.text)
+    if (batting === bowling)
+      return clarify('Do you mean dot balls faced by a batter or bowled by a bowler?')
+    if (bowling)
+      return {
+        status: 'unsupported',
+        answer:
+          'I can rank batters by dot balls faced, but I can’t rank bowlers by dot balls bowled.',
+      } as const
+  }
+  if (proposal.status === 'unsupported') return unsupported
   if (
     ranking &&
     /\b(not|except|excluding|without|never|least|fewest|worst|other than|rather than)\b|n['’]t\b/.test(
