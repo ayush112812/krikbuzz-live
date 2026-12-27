@@ -1,6 +1,97 @@
 import { randomBytes, randomUUID } from 'node:crypto'
 import { expect } from '@playwright/test'
 import { test } from '../browser-server.js'
+import { authResponse } from '@krikbuzz/shared'
+
+test('a same-tab reload loses the in-memory session but retains the account and scored pick', async ({
+  page,
+  context,
+  play,
+}) => {
+  const email = randomUUID() + '@example.com'
+  const password = randomUUID()
+  const button = (name: string) => page.getByRole('button', { name, exact: true })
+  const connection = page.getByLabel('Match connection')
+  const account = button('Account')
+  const fill = async () => {
+    await page.getByLabel('Email address').fill(email)
+    await page.getByLabel('Password', { exact: true }).fill(password)
+  }
+  async function enter(path: 'login' | 'signup') {
+    await fill()
+    const reply = page.waitForResponse('**/api/auth/' + path)
+    await button(path === 'login' ? 'Log in' : 'Create account').click()
+    const response = await reply
+    expect(response.status()).toBe(path === 'login' ? 200 : 201)
+    await expect(page.getByText('Fan account')).toBeVisible()
+    return authResponse.parse(await response.json())
+  }
+  await play()
+  await page.goto('/')
+  await expect(connection).toHaveText('Live')
+  await account.click()
+  await button('Sign up').click()
+  await page.getByLabel('Display name').fill('Test Fan')
+  const created = await enter('signup')
+  await button('Log out').click()
+  await expect(page.getByRole('alert')).toContainText('logged out')
+  const session = await enter('login')
+  expect(session.user.id === created.user.id).toBe(true)
+  await page.keyboard.press('Escape')
+  await button('Chat').click()
+  await button('Live').click()
+  await button('Predict').click()
+  await page.locator('.bucket').last().click()
+  await page.route('**/api/matches/demo/predictions', (route) => route.abort(), { times: 1 })
+  await button('Confirm prediction').click()
+  await expect(page.getByText(/Could not confirm your pick/)).toBeVisible()
+  await account.click()
+  await expect(page.getByText('Fan account')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await button('Confirm prediction').click()
+  await expect(page.getByText(/11\+ runs locked in/)).toBeVisible()
+  await context.setOffline(true)
+  await expect(connection).toHaveText('Offline')
+  await account.click()
+  await expect(page.getByText('Fan account')).toBeVisible()
+  await page.keyboard.press('Escape')
+  await play(11)
+  await context.setOffline(false)
+  await expect(connection).toHaveText('Live')
+  const rank = page.getByText('You · Rank 1 · 10 pts')
+  await expect(rank).toBeVisible()
+  const score = page.locator('.score-line')
+  await expect(score.locator('strong')).toHaveText('15/0')
+  await expect(score).toContainText('2.0 ov')
+  await account.click()
+  await expect(page.getByText('Fan account')).toBeVisible()
+  await page.keyboard.press('Escape')
+  const rejections: number[] = []
+  page.on('response', (r) => {
+    if (r.status() === 401) rejections.push(r.status())
+  })
+  await page.reload()
+  await expect(connection).toHaveText('Live')
+  await expect(score.locator('strong')).toHaveText('15/0')
+  await expect(score).toContainText('2.0 ov')
+  await button('Predict').click()
+  await expect(button('Log in to predict')).toBeVisible()
+  await account.click()
+  await expect(button('Log in')).toBeVisible()
+  expect(rejections).toEqual([])
+  expect(await page.evaluate(() => localStorage.length + sessionStorage.length)).toBe(0)
+  // The API still accepts the original bearer, held here only by the test.
+  const check = await page.request.get('/api/matches/demo/leaderboard', {
+    headers: { authorization: 'Bearer ' + session.token },
+  })
+  expect(check.status()).toBe(200)
+  expect((await check.json()).predictions).toHaveLength(1)
+  const again = await enter('login')
+  expect(again.user.id === session.user.id).toBe(true)
+  await page.keyboard.press('Escape')
+  await expect(rank).toBeVisible()
+  await expect(page.getByText('You picked 11+ · 11 runs scored')).toBeVisible()
+})
 
 test('a delayed frame cannot take focus back after tabbing into signup', async ({ page }) => {
   const start = Date.now()

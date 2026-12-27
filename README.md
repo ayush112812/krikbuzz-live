@@ -56,13 +56,22 @@ Development skips the service worker. For the offline demo leave the API running
 
 The public guest path was checked in a fresh browser. Use **Account → Sign up** with your own test email, display name and an 8–256 character password to create a fan. Log out and log in with the same email and password. Try a pick for the displayed open over and check your points after settlement. The [26 December public check](TESTING.md#public-functional-checks) verified fan signup (201), login (200), denial of simulation (403) and one settled prediction. The latest public check opened the account dialogs without creating a user or submitting a pick. No shared login or public admin credential is provided.
 
-For a **local** role check, after seeding and before launching `dev`, create a separate admin using a fresh address and a unique local password. Set `ACCOUNT_EMAIL`, `ACCOUNT_NAME` and `ACCOUNT_PASSWORD` in the ignored root `.env` for this command only.
+To verify both APIs **without a public login**, use a fresh clone with the dependencies above installed. Choose an unused Compose project name and free loopback ports 15433 and 56379. The test creates disposable accounts, tries to request an admin role at signup and verifies the server returns a fan. It checks the exact health body and expects simulation responses of 401 for a guest, 403 for the fan and 200 for an admin outside cooldown on each API.
+
+```powershell
+docker compose -p krikbuzz-roles --profile test up -d --wait postgres-test redis-test
+npm.cmd run build:shared
+node node_modules/vitest/vitest.mjs run tests/integration/distributed.test.ts -t "enforces simulation roles"
+docker compose -p krikbuzz-roles --profile test stop postgres-test redis-test
+```
+
+For a **manual local** role check, after seeding and before launching `dev`, create a separate admin using a fresh address and a unique local password. Set `ACCOUNT_EMAIL`, `ACCOUNT_NAME` and `ACCOUNT_PASSWORD` in the ignored root `.env` for this command only.
 
 ```powershell
 npm.cmd run account:create -- admin
 ```
 
-Remove the three values afterward. Start the app and create a separate fan in the local UI. The CLI also accepts `-- fan` and refuses to change an existing account. Use a local API client to log in separately as each user. Keep the returned `token` private. Send an empty simulation POST with each session. Expect 401 without authentication, 403 for the fan and a new `seq` for the admin. Send the admin request about halfway between automatic deliveries. Any delivery in the preceding second causes a 429 response. Public signup always creates a fan. The server verifies the signed token and reloads the user's role. Sessions expire after 30 minutes. Reloading clears the browser session and restarting the default local API invalidates its tokens.
+Remove the three values afterward. Start the app and create a separate fan in the local UI. The CLI also accepts `-- fan` and refuses to change an existing account. Use a local API client to log in separately as each user. Keep the returned `token` private. Send an empty `POST /api/matches/demo/simulate` to the local API with each session. Expect 401 without authentication, 403 for the fan and a new `seq` for the admin. Send the admin request about halfway between automatic deliveries. Any delivery in the preceding second causes a 429 response. Public signup always creates a fan. The server verifies the signed token and reloads the user's role. The Account view shows the server-confirmed role. The browser keeps the session in memory for up to 30 minutes. Switching match views or briefly going offline preserves it. Reloading returns you to guest mode. Log back in to see your picks and points for the same game. Restarting the default local API invalidates its tokens.
 
 ## Interface
 

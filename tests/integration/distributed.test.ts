@@ -312,6 +312,61 @@ it('reconciles a lost final hint on both hubs even after a failed range read', a
   expect(c.fans.every((f) => completeSession(f, 0, 1))).toBe(true)
 }, 30000)
 
+it('enforces simulation roles and the exact health contract on both APIs', async () => {
+  const [a, b] = await Promise.all([c.worker('A'), c.worker('B')])
+  const account = {
+    name: 'Local fan',
+    email: randomUUID() + '@example.com',
+    password: randomUUID(),
+  }
+  const admin = {
+    name: 'Local admin',
+    email: randomUUID() + '@example.com',
+    password: randomUUID(),
+  }
+  await createTestAccount(c.db, admin, 'admin')
+  async function authenticate(origin: string, path: 'login' | 'signup', data: object) {
+    const response = await fetch(origin + '/api/auth/' + path, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify(data),
+    })
+    expect(response.status).toBe(path === 'signup' ? 201 : 200)
+    return authResponse.parse(await response.json())
+  }
+  const created = await authenticate(a.origin, 'signup', { ...account, role: 'admin' })
+  expect(created.user.role).toBe('fan')
+  const fan = await authenticate(b.origin, 'login', {
+    email: account.email,
+    password: account.password,
+  })
+  expect(fan.user.id === created.user.id).toBe(true)
+  expect(fan.user.role).toBe('fan')
+  const owner = await authenticate(a.origin, 'login', {
+    email: admin.email,
+    password: admin.password,
+  })
+  expect(owner.user.role).toBe('admin')
+  let through = 0
+  for (const { origin } of [a, b]) {
+    const health = await fetch(origin + '/api/health')
+    expect(health.status).toBe(200)
+    expect(await health.text()).toBe('{"status":"ok"}')
+    const simulate = (token?: string) =>
+      fetch(origin + '/api/matches/demo/simulate', {
+        method: 'POST',
+        headers: token ? { authorization: 'Bearer ' + token } : {},
+      })
+    expect((await simulate()).status).toBe(401)
+    expect((await simulate(fan.token)).status).toBe(403)
+    // Both APIs share the same one-second writer cooldown.
+    if (through) await delay(1100)
+    const accepted = await simulate(owner.token)
+    expect(accepted.status).toBe(200)
+    expect(await accepted.json()).toEqual({ seq: ++through })
+  }
+}, 30000)
+
 it('shares admin sessions and atomic login/signup reservations across ports, including expiry', async () => {
   const options = { authWindowMs: 2000 }
   const [a, b] = await Promise.all([c.worker('A', options), c.worker('B', options)])
