@@ -1,5 +1,34 @@
 # Verification
 
+## Offline scorecard
+
+On 27 December 2026 the local candidate based on `2bfdd20` ran on Windows, Node 24.24.0 and Edge with isolated PostgreSQL and Redis, seeded deliveries and fixture providers. Start the [test services](#local-verification), then run these checks separately.
+
+```powershell
+$env:PLAYWRIGHT_CHANNEL = 'msedge'
+npm.cmd run test:pwa
+npm.cmd run test:e2e
+npm.cmd run test:production
+```
+
+`test:pwa` builds the real client and runs Playwright against loopback Vite preview using ports 4311 and 4312. All 12 cases passed. The initial comparison included the phone-only recap jump link on desktop and a pick was attempted before ranks loaded. The repeat compared the actual card contents and waited for an enabled choice. Inspection at 320 px also found the target hidden by the compact header. The test now requires a visible target.
+
+- A guest paused the feed at 124. Before opening Scorecard, IndexedDB matched the server through 136. A new offline tab and an ordinary offline reload showed the same save time, Coast 158/5, Hills 9/1, target 159, both batting and bowling tables, dismissals and extras. Keyboard selection and document width passed at 320, 360, 390 and 1366 px. A persistent guest profile also reopened offline at 12 after restarting the browser.
+- The socket requested 136, received 137–252 exactly once through game rollover and reached ready at 252. The card matched the server again at 253. A second fixture started at 5, repeated 7, disconnected during replay at 8 and withheld 10. The client rejected 11, resumed from 9 and matched both cards through 130. The legacy fixture held storage at 3 until reconciliation through 5.
+- The future-cursor check used a controlled 4409 and an earlier snapshot. The saved sequence moved from 8 to 3 and a lagging tab could not restore 8. Other cases cover missing, incompatible or damaged data, blocked storage, quota failure, slow startup and unsupported workers.
+- The browser inspected Cache Storage and IndexedDB after synthetic signup, prediction, chat, Ask and logout. Only the initial four POSTs occurred. Offline requests with authorization, non-GET methods, API and socket paths missed the shell. A new chunk returning HTML failed installation. The next valid worker waited for the old page to close, then retired the old shell while preserving an unrelated cache.
+
+Local regressions passed 332 unit and contract cases (`npm.cmd test`), 240,136 generated deliveries (`test:cricket`) and 1,218 persisted deliveries (`test:persistence`). The following `npm.cmd run` checks ran sequentially. Live latencies are conservative commit-to-receipt upper bounds in milliseconds. Replay is separate.
+
+| Check              | Live receipts |   p50 |    p95 |    p99 |    Max |
+| ------------------ | ------------: | ----: | -----: | -----: | -----: |
+| `test:ws50`        |   1,500/1,500 | 21.16 | 131.22 | 149.28 | 151.23 |
+| `test:distributed` |   2,500/2,500 | 24.21 |  42.73 |  50.55 |  52.40 |
+
+The distributed run split 25 clients per hub over 218–267. The longest persisted interval was 2,522 ms. Neither run had missing, duplicate, invalid, out-of-order or one-second receipts. Ten returning clients recovered all 60 missed receipts across game end at 250. Separate hub recovery matched 135/135 replays. `test:live` resumed through 5 and received 6. Its first startup was 7,207 ms past the fixture deadline before any persisted interval. `test:timing` peaked at 2,568.39 ms over 30 intervals. `test:mixed` matched 1,643 receipts including 12 replays with a 2,520 ms maximum database gap.
+
+Public verification remains open. In a normal phone browser on the approved HTTPS release, wait for **Available offline** in the chase, record both cards and sequence, close the tab, use airplane mode and reopen the root. Compare both innings, verify the timestamp survives reload and reconnect after an over. Check ordered recovery and the current game against public history.
+
 ## Groq incident and local repair
 
 **Production evidence, 26 December 2026.** The [launch](#public-launch) ran the previous release. The owner later matched these Groq dashboard counts to the five 20B recap attempts. Times are UTC. Two overlapping owner exports describe the same incidents. Each event is counted once. No provider payload, identifier or user text was retained for debugging.

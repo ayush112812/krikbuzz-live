@@ -82,7 +82,8 @@ export function Recaps({
     .slice(0, 8)
   const content = (
     <>
-      {loading && !error && !visible.length && (
+      {!connection && <p role="status">Connect to load recaps.</p>}
+      {!!connection && loading && !error && !visible.length && (
         <p role="status" className="pb-4">
           Loading recaps…
         </p>

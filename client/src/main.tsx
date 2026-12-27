@@ -1,5 +1,6 @@
 import { Account, type ActiveSession } from './Account.js'
 import { Scoreboard } from './Scoreboard.js'
+import { useLiveMatch } from './live.js'
 import { StrictMode, useCallback, useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { healthResponse } from '@krikbuzz/shared'
@@ -64,6 +65,8 @@ function Health() {
 }
 
 function App() {
+  const live = useLiveMatch()
+  const connected = live.phase === 'Live' || live.phase === 'Waiting'
   const dialog = useRef<HTMLDialogElement>(null)
   const [session, setSession] = useState<ActiveSession | null>(null)
   const expire = useCallback(() => setSession(null), [])
@@ -101,7 +104,13 @@ function App() {
           </button>
         </div>
       </header>
-      <Scoreboard session={session} openAccount={openAccount} expire={expire} />
+      <Scoreboard
+        live={live}
+        connected={connected}
+        session={session}
+        openAccount={openAccount}
+        expire={expire}
+      />
       <dialog
         ref={dialog}
         className="m-auto w-[min(26rem,94vw)] rounded-2xl text-inherit shadow-xl backdrop:bg-emerald-950/50"
@@ -114,7 +123,7 @@ function App() {
         >
           ×
         </button>
-        <Account session={session} setSession={setSession} />
+        <Account connected={connected} session={session} setSession={setSession} />
         <Health />
       </dialog>
     </>

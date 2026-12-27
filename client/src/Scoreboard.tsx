@@ -4,7 +4,7 @@ import { Ask } from './Ask.js'
 import { Recaps } from './Recaps.js'
 import { Ground } from './Ground.js'
 import { Figures, Scorecard } from './Scorecard.js'
-import { useLiveMatch, type Match } from './live.js'
+import type { useLiveMatch, Match } from './live.js'
 import { Feed, Outcome, Line, outcomeLabel } from './Feed.js'
 import { Predict, type AccountActions } from './Predict.js'
 
@@ -129,7 +129,14 @@ const Crease = memo(function Crease({ match }: { match: Match }) {
   )
 })
 
-export function Scoreboard(account: AccountActions) {
+export function Scoreboard({
+  live,
+  connected,
+  ...account
+}: AccountActions & {
+  live: ReturnType<typeof useLiveMatch>
+  connected: boolean
+}) {
   const {
     match,
     phase,
@@ -141,8 +148,15 @@ export function Scoreboard(account: AccountActions) {
     chatThrough,
     commentary,
     recap,
-  } = useLiveMatch()
-  const [view, setView] = useState<View>('Live')
+    saved,
+    shellReady,
+    restored,
+  } = live
+  const [chosen, setView] = useState<View>()
+  const view = chosen ?? (restored && !connection && phase === 'Offline' ? 'Scorecard' : 'Live')
+  useEffect(() => {
+    if (!chosen && view === 'Scorecard') setView('Scorecard')
+  }, [chosen, view])
   const [selection, select] = useState<{ gameId: number; innings: number | null }>()
   const [visited, setVisited] = useState({ Chat: false, Predict: false })
   const [seen, setSeen] = useState(0)
@@ -150,7 +164,6 @@ export function Scoreboard(account: AccountActions) {
   const chatting = view === 'Chat'
   const predicting = view === 'Predict'
   const detailed = view === 'Scorecard'
-  const connected = phase === 'Live' || phase === 'Waiting'
   useEffect(() => {
     if (chatting) setSeen(newest)
   }, [chatting, newest])
@@ -182,7 +195,9 @@ export function Scoreboard(account: AccountActions) {
         <p role="status" className="my-3">
           {phase === 'Loading'
             ? 'Loading scorecard…'
-            : 'Unable to reach the match. Retrying automatically.'}
+            : phase === 'Offline' || shellReady
+              ? 'Offline · No saved scorecard. Visit online to save this match. Retrying automatically.'
+              : 'Unable to reach the match. Retrying automatically.'}
         </p>
         {phase !== 'Loading' && (
           <button className="primary max-w-40" onClick={retry}>
@@ -193,6 +208,7 @@ export function Scoreboard(account: AccountActions) {
     )
 
   const { score, previous, finalBall } = match
+  const savedAt = saved?.seq === match.seq ? saved.at : null
   return (
     <main className={'tabular-nums centre view-' + view}>
       <p className="sr-only" aria-live="polite" aria-atomic="true">
@@ -244,18 +260,34 @@ export function Scoreboard(account: AccountActions) {
           </div>
         )}
       </div>
-      {!connected && phase !== 'Connecting' && (
+      {connected && shellReady && saved && (
+        <p className="page pt-2 text-xs font-semibold text-emerald-800" role="status">
+          Available offline
+        </p>
+      )}
+      {!connected && (phase !== 'Connecting' || restored) && (
         <div className="notice">
           <div className="page">
-            {phase === 'Recovering' ? (
-              'Checking missed deliveries…'
-            ) : (
-              <>
-                <p>Last known score · #{match.seq}. Retrying automatically.</p>
-                <button className="min-h-11 shrink-0 font-bold underline" onClick={retry}>
-                  Retry now
-                </button>
-              </>
+            <div className="py-2">
+              <p>
+                {savedAt ? (
+                  <>
+                    Saved <time dateTime={savedAt}>{new Date(savedAt).toLocaleString()}</time>
+                  </>
+                ) : (
+                  'Last known score'
+                )}{' '}
+                · Game {score.gameId} · #{match.seq}
+              </p>
+              <p role="status">
+                {phase === 'Recovering' ? 'Checking missed deliveries…' : 'Retrying automatically.'}{' '}
+                Submissions paused.
+              </p>
+            </div>
+            {phase !== 'Recovering' && (
+              <button className="min-h-11 shrink-0 font-bold underline" onClick={retry}>
+                Retry now
+              </button>
             )}
           </div>
         </div>

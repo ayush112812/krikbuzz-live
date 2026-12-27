@@ -6,6 +6,10 @@
 !client/tsconfig.json
 !client/index.html
 !client/vite.config.ts
+!client/worker.js
+!client/public/manifest.webmanifest
+!client/public/icon-192.png
+!client/public/icon-512.png
 !client/src/*.ts
 !client/src/*.tsx
 !client/src/*.css

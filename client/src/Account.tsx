@@ -11,9 +11,11 @@ const errors: Record<number, string> = {
 
 export type ActiveSession = Session & { expires: number }
 export function Account({
+  connected,
   session,
   setSession,
 }: {
+  connected: boolean
   session: ActiveSession | null
   setSession: (next: ActiveSession | null) => void
 }) {
@@ -76,7 +78,7 @@ export function Account({
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    if (submitting.current) return
+    if (!connected || submitting.current) return
     const fields = Object.fromEntries(new FormData(event.currentTarget))
     const result = (signup ? signupRequest : loginRequest).safeParse(fields)
     if (!result.success) {
@@ -169,6 +171,9 @@ export function Account({
       ) : (
         <>
           <form key={mode} noValidate onSubmit={submit} aria-busy={pending} className="mt-5">
+            {!connected && (
+              <p role="status">Sign in or create an account when the match reconnects.</p>
+            )}
             <fieldset disabled={pending} className="space-y-4">
               {signup && (
                 <label>
@@ -223,7 +228,12 @@ export function Account({
                   {notice}
                 </p>
               )}
-              <button type="submit" className="primary mt-2" aria-live="polite">
+              <button
+                type="submit"
+                className="primary mt-2"
+                aria-live="polite"
+                disabled={!connected}
+              >
                 {pending ? 'Please wait…' : signup ? 'Create account' : 'Log in'}
               </button>
             </fieldset>

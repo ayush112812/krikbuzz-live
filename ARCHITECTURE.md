@@ -105,11 +105,21 @@ The guest screen reads a single coherent snapshot, selects `demo` and subscribes
 
 For older balls without `after`, the browser keeps the visible score and reconnect cursor together while checking consecutive facts in a second bounded window. Once replay reaches the ready marker it requests one scorecard. If HTTP is ahead, the socket must fill the gap before the score changes. If play overtakes HTTP, the newest verified projection wins. A further legacy ball without figures can require another refresh. Only one request runs at a time. A disconnect discards unfinished recovery and replays from the last coherent cursor.
 
-Each connection attempt has its own generation so old responses, timers and callbacks cannot replace newer state. On loss or a gap, the last good score stays visible. Retries start at 300–500 ms with jitter and double up to a ten-second cap. The browser tries again even if the offline hint persists. A future-cursor rejection requires a new snapshot. At sequence zero the first ready marker starts a ten-second wait for play. Reconnecting cannot restart that grace period or clear a stall. A page reload starts with a new snapshot. Offline reload is still pending.
+Each connection attempt has its own generation so old responses, timers and callbacks cannot replace newer state. On loss or a gap, the last good score stays visible. Retries start at 300–500 ms with jitter and double up to a ten-second cap. The browser tries again even if the offline hint persists. A future-cursor rejection requires a new snapshot. At sequence zero the first ready marker starts a ten-second wait for play. Reconnecting cannot restart that grace period or clear a stall.
 
 Scrolling back or pausing holds the reading window while the live cursor continues. Only connection changes and selected live events such as wickets and over completions get polite announcements. Replay stays quiet.
 
 One match subscription sits above all five views. The paused feed and the current game each have a bounded delivery window. Chat and Predict mount on first use. Keeping them mounted preserves drafts, pending submissions and reading position across navigation. A pick stays tied to its account, game, innings and over. The detailed scorecard follows the current innings until a fan selects a completed one. Earlier games remain available as labelled recaps. The browser loads these only when the recap area is open.
+
+### Offline scorecard
+
+The built client stores one versioned IndexedDB entry keyed by the public match ID. A deferred writer coalesces replay bursts. It takes the active score, all available innings, recent deliveries, previous result and source time from the same applied model. The save time and cursor commit with those figures. Saving cursor 136 with figures through 135 would cause the server to resume at 137 and permanently omit ball 136 from the card.
+
+Reads and writes check the shared schemas, card arithmetic, active players and sequence continuity. Each write compares the existing sequence inside its read/write transaction. Equal sequences keep their original timestamp. Only a socket rejection with code 4409 permits replacing a future cursor with a fresh snapshot. That transaction advances a local generation so older tabs cannot write the pre-reset history back.
+
+On reopening, a saved display stays read-only until the normal replay and ready checks finish. HTTP supplies server clock calibration. The socket still starts at the saved sequence even if HTTP has already seen a later game. Missing or invalid storage falls back to the ordinary snapshot path. A storage open taking over 1.5 seconds disables persistence for that visit so a late read cannot replace play.
+
+The production worker precaches only build-listed public files using integrity checks and credential-free requests. It serves the matching HTML for app navigations and never writes runtime responses. The browser waits for prior tabs to close before activating a replacement. Fan identity, picks, chat, questions and recaps stay outside both offline stores. The normal online reconciliation paths repair late enrichment.
 
 ### Publication and recovery
 

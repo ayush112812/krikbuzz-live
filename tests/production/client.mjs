@@ -146,7 +146,9 @@ export async function browserFailover(stack, web) {
     ],
   })
   try {
-    const page = await browser.newPage({ viewport: { width: 360, height: 740 } })
+    // Keep the isolated profile alive when the original tab closes.
+    const context = await browser.newContext({ viewport: { width: 360, height: 740 } })
+    const page = await context.newPage()
     const cursors = [],
       applied = []
     let ready = 0
@@ -162,6 +164,7 @@ export async function browserFailover(stack, web) {
     })
     await page.goto('https://localhost:18443/match/demo')
     await page.getByRole('heading', { name: 'Coast vs Hills' }).waitFor()
+    await page.getByText('Available offline').waitFor()
     await page.getByRole('button', { name: 'Chat', exact: true }).click()
     await page.getByText(/Chat is read-only/).waitFor()
     assert.equal(await page.getByLabel('Chat message').count(), 0)
@@ -188,6 +191,15 @@ export async function browserFailover(stack, web) {
     stack.compose('start', victim)
     await until(async () => (await web.api('/api/health')).hub === victim)
     console.log('HTTPS mobile navigation and WSS rejoin after stopping', victim, { cursors, ready })
+    await context.setOffline(true)
+    await page.getByLabel('Match connection').filter({ hasText: 'Offline' }).waitFor()
+    await page.close()
+    const offline = await context.newPage()
+    const response = await offline.goto('https://localhost:18443/')
+    assert(response.fromServiceWorker())
+    await offline.getByRole('region', { name: 'Full scorecard' }).waitFor()
+    await offline.locator('time[datetime]').waitFor()
+    console.log('Offline HTTPS relaunch from Caddy shell and stored scorecard passed')
   } finally {
     await browser.close()
   }

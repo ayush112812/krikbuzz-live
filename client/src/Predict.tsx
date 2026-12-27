@@ -269,9 +269,17 @@ export function Predict({
           Game {gameId} · Innings {score.innings} · {score.battingTeam}
         </p>
         <h2 className="mt-1 text-xl font-bold tracking-tight">
-          {target ? 'Runs in over ' + target.over + '?' : 'Predictions locked'}
+          {!connected
+            ? 'Predictions paused'
+            : target
+              ? 'Runs in over ' + target.over + '?'
+              : 'Predictions locked'}
         </h2>
-        {!target ? (
+        {!connected ? (
+          <button className="primary mt-3" disabled>
+            Confirm prediction
+          </button>
+        ) : !target ? (
           <p className="mt-2 text-sm">
             Over 20 is in progress. Picks reopen with the next innings.
           </p>

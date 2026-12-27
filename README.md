@@ -6,7 +6,15 @@ Krikbuzz Live is a mobile cricket match centre for following a simulated T20 gam
 
 Open the [live match](https://krikbuzz.in) or check [API health](https://krikbuzz.in/api/health). Guests can follow the simulated T20 scorecard, ball-by-ball feed, leaderboard and chat history. Guests can also use Ask the Match. Sign up as a fan to predict the next over. The full delivery history is available over HTTP.
 
-**Launch limitation.** Both first-game recaps failed. The deployed adapter classified a Groq 20B structured generation error as a configuration fault. Its persistent cooldown also stopped chat. The last send returned 503 without being stored. Questions worked at launch. A separate Groq 120B generation failed the operation-name enum and triggered a second stop. Both incidents need independent ledger checks before recovery. Scoring, replay and Granite commentary were still running at the last check. The [local repairs](TESTING.md#groq-incident-and-local-repair) await deployment and real verification. See [public verification](TESTING.md#public-launch) for coverage and limits. An already open page can reconnect. Offline reload is still pending.
+The owner reports normal service restored following the [launch incidents](TESTING.md#groq-incident-and-local-repair). Offline scorecards are a local release candidate. Public HTTPS verification is pending.
+
+## Offline scorecard
+
+In the production build, visit online in a normal browser and wait for **Available offline**. Close the tab, disconnect and reopen the home page in the same browser profile. **Scorecard** shows the saved game, sequence and local save time. Select either available innings for batting, dismissals, extras and bowling. Reconnect to follow missed balls. A paused feed keeps saving the current score. Sign in again after reloading. No offline submission is queued.
+
+The first visit needs a connection. Private browsing, storage restrictions, eviction or clearing site data can remove offline access. A very recent delivery may still be saving when the page closes. A cached shell alone can only explain how to get a scorecard. The development server keeps hot reload and skips worker registration.
+
+To try locally, start the development services below, then run `npm.cmd run build` and `npx.cmd vite preview client --port 4173` in a second terminal. Open [the built client](http://127.0.0.1:4173/). See [browser checks](TESTING.md#offline-scorecard) and [worker rollback](OPERATIONS.md#offline-shell-updates).
 
 ## Run locally
 
@@ -130,7 +138,9 @@ The owner completed a [paired comparison](TESTING.md#owner-comparison-and-select
 
 ## AI usage
 
-Codex reproduced a [shared-model incident](TESTING.md#groq-incident-and-local-repair), narrowed Groq error handling, added a second check for explicit personal abuse, and implemented compact editorial choices and one-time recap recovery. Codex added mocked Ask regressions for both a provider rejection and an invalid operation in a successful response. Production chat, recaps and Ask still need separate recovery and verification.
+Codex implemented the offline shell, scorecard storage, reconnect handling and browser fixtures. The tests compare saved player figures with the local match record and inspect both browser stores for synthetic private data. No live model calls were used for this work.
+
+Codex reproduced a [shared-model incident](TESTING.md#groq-incident-and-local-repair), narrowed Groq error handling, added a second check for explicit personal abuse, and implemented compact editorial choices and one-time recap recovery. Codex added mocked Ask regressions for both a provider rejection and an invalid operation in a successful response.
 
 Codex implemented the external read-only observer and helped activate and verify the deployed release. A clock check found over six seconds of skew between the client and host. The observer brackets host time for each receipt and keeps replay out of live latency. Public checks also exposed two failed recaps and inconsistent moderation of fictional insults. The deployed validation rules and model routes were left intact.
 

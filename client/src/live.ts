@@ -1,4 +1,5 @@
 import { advanceCards, type Cards } from './cards.js'
+import { openScorecards, prepareShell } from './offline.js'
 import { useEffect, useState } from 'react'
 import { createStore, useStore } from 'zustand'
 import { commentaryStore, type CommentaryStore } from './commentary.js'
@@ -41,6 +42,9 @@ type Phase =
   | 'Delayed'
   | 'Unavailable'
 type State = {
+  saved: { seq: number; at: string } | null
+  shellReady: boolean
+  restored: boolean
   commentary: CommentaryStore
   recap: InningsSummary | null
   phase: Phase
@@ -106,6 +110,9 @@ function advance(match: Timeline, ball: PublicBall): Timeline {
 
 function matchStore() {
   return createStore<State>(() => ({
+    saved: null,
+    shellReady: false,
+    restored: false,
     commentary: commentaryStore(),
     recap: null,
     phase: 'Loading',
@@ -137,6 +144,37 @@ function follow(store: ReturnType<typeof matchStore>) {
   let lastUpdate = -Infinity
   let waitingSince: number | undefined
   let needSnapshot = !store.getState().match
+  let storage: Awaited<ReturnType<typeof openScorecards>> | undefined
+  let reset = false
+  let syncClock = false
+  let saving = false
+  let disposed = false
+  let queued: Match | undefined
+  // Coalesce bursts of replay. Only a committed model is eligible, never the
+  // pending legacy timeline, the paused feed or the HTTP look-ahead.
+  async function flush() {
+    if (saving || !storage) return
+    saving = true
+    while (queued && !disposed) {
+      const match = queued
+      queued = undefined
+      const replacing = reset
+      try {
+        const savedAt = await storage.save(match, replacing)
+        if (replacing && savedAt) reset = false
+        if (store.getState().match === match)
+          store.setState({ saved: savedAt ? { seq: match.seq, at: savedAt } : null })
+      } catch {
+        store.setState({ saved: null })
+      }
+    }
+    saving = false
+  }
+  const unsubscribe = store.subscribe(({ match }, before) => {
+    if (!storage || !match || match === before.match || match === storage.saved) return
+    if (!saving && !queued) window.setTimeout(flush, 0)
+    queued = match
+  })
 
   function cancel() {
     generation++
@@ -149,7 +187,13 @@ function follow(store: ReturnType<typeof matchStore>) {
 
   function retry() {
     cancel()
-    const phase = store.getState().match ? (stale() ? 'Delayed' : 'Reconnecting') : 'Unavailable'
+    const phase = syncClock
+      ? 'Offline'
+      : store.getState().match
+        ? stale()
+          ? 'Delayed'
+          : 'Reconnecting'
+        : 'Unavailable'
     store.setState({ phase: navigator.onLine ? phase : 'Offline', announcement: '' })
     const backoff = Math.min(10_000, 500 * 2 ** Math.min(5, failures++))
     timer = window.setTimeout(
@@ -197,7 +241,19 @@ function follow(store: ReturnType<typeof matchStore>) {
         if (!match || id !== generation) return
         noteTime(match.lastBallAt)
         needSnapshot = false
-        store.setState({ match, phase: 'Connecting' })
+        store.setState({
+          match,
+          phase: 'Connecting',
+          saved: null,
+          ...(reset && { commentary: commentaryStore(), recap: null, board: null }),
+        })
+      } else if (syncClock) {
+        // A successful probe calibrates staleness, even with a skewed device
+        // clock. Never substitute its newer score for the saved replay cursor.
+        if (!(await readSnapshot(id)) || id !== generation) return
+        syncClock = false
+        noteTime(store.getState().match!.lastBallAt)
+        store.setState({ phase: 'Recovering' })
       }
 
       const url = new URL('/ws', location.href)
@@ -240,7 +296,11 @@ function follow(store: ReturnType<typeof matchStore>) {
           pending = boundary = undefined
           noteTime(match.lastBallAt)
           failures = 0
-          store.setState({ match, phase: stale() ? 'Delayed' : 'Live', announcement: '' })
+          store.setState({
+            match,
+            phase: stale() ? 'Delayed' : 'Live',
+            announcement: '',
+          })
         } catch {
           if (id === generation) retry()
         } finally {
@@ -334,7 +394,11 @@ function follow(store: ReturnType<typeof matchStore>) {
       socket.onclose = ({ code }) => {
         if (id !== generation) return
         // Only a confirmed future cursor can invalidate the local delivery history.
-        if (code === 4409) needSnapshot = true
+        if (code === 4409) {
+          needSnapshot = true
+          reset = true
+          queued = undefined
+        }
         retry()
       }
     } catch {
@@ -346,14 +410,44 @@ function follow(store: ReturnType<typeof matchStore>) {
     if (!socket) void connect()
   }
 
-  store.setState({ retry: connect })
-  window.addEventListener('offline', retry)
-  window.addEventListener('online', online)
+  async function start() {
+    if (import.meta.env.PROD) {
+      void prepareShell()
+        .then((shellReady) => store.setState({ shellReady }))
+        .catch(() => {})
+      const opening = openScorecards().catch(() => undefined)
+      // A blocked database must not stall the online match or overwrite it later.
+      storage = await Promise.race([
+        opening,
+        new Promise<undefined>((resolve) => window.setTimeout(resolve, 1500)),
+      ])
+      if (!storage || disposed) void opening.then((db) => db?.close())
+      if (disposed) return
+      const match = storage?.saved
+      if (match) {
+        needSnapshot = false
+        syncClock = true
+        store.setState({
+          match,
+          saved: { seq: match.seq, at: match.savedAt },
+          restored: true,
+          phase: navigator.onLine ? 'Connecting' : 'Offline',
+        })
+      }
+    }
+    store.setState({ retry: connect })
+    window.addEventListener('offline', retry)
+    window.addEventListener('online', online)
+    void connect()
+  }
   // Strict Mode mounts, cleans up and mounts again before this microtask runs.
   queueMicrotask(() => {
-    if (generation === 0) void connect()
+    if (generation === 0) void start()
   })
   return () => {
+    disposed = true
+    unsubscribe()
+    storage?.close()
     window.removeEventListener('offline', retry)
     window.removeEventListener('online', online)
     cancel()

@@ -802,8 +802,16 @@ tbody th {
   .centre:not(.view-Live) .stage {
     padding-block: 0.55rem;
   }
-  .centre:not(.view-Live) :is(.ground, .rates, .ticker) {
+  .centre:not(.view-Live) :is(.ground, .ticker),
+  .centre:not(.view-Live, .view-Scorecard) .rates {
     display: none;
+  }
+  .view-Scorecard .rates {
+    margin-top: 0.25rem;
+  }
+  .view-Scorecard .rates b {
+    display: inline;
+    font-size: inherit;
   }
   .centre:not(.view-Live) .score-line {
     display: flex;

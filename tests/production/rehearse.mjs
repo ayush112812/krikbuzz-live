@@ -90,6 +90,17 @@ async function start() {
   assert.equal(alias.headers.location, target)
   console.log('Caddy validation, canonical HTTP and HTTPS alias redirects passed')
   assert.equal((await web.api('/api/health')).data, '{"status":"ok"}')
+  for (const [path, mime] of [
+    ['/sw.js', 'application/javascript'],
+    ['/manifest.webmanifest', 'application/manifest+json'],
+  ]) {
+    const { headers, data } = await web.api(path)
+    assert.equal(headers['cache-control'], 'no-cache')
+    assert.equal(headers['content-type'].split(';')[0], mime)
+    if (path === '/sw.js') assert.match(data, /krikbuzz-shell-/)
+    else assert.equal(JSON.parse(data).start_url, '/')
+  }
+  await web.api('/assets/absent.js', 404)
   for (const path of ['/api', '/api/unknown', '/ws/unknown', '/ws']) {
     assert(!(await web.api(path, 404)).data.includes('<html'))
   }

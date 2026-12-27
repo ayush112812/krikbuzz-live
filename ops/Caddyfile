@@ -46,6 +46,14 @@ https://{$SITE_HOST} {
 		}
 	}
 
+	@shell path /sw.js /manifest.webmanifest /icon-*.png
+	handle @shell {
+		root * /srv
+		header Cache-Control "no-cache"
+		header /manifest.webmanifest Content-Type application/manifest+json
+		header /sw.js Content-Type application/javascript
+		file_server
+	}
 	handle /assets/* {
 		root * /srv
 		file_server

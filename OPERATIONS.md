@@ -16,6 +16,12 @@ For installed Edge, set `$env:PLAYWRIGHT_CHANNEL = 'msedge'` instead of installi
 
 Only the rehearsal overlay publishes these two loopback ports. Caddy uses its internal CA for localhost. The Node clients trust that particular CA and check the name. A temporary browser pins the verified leaf public key. No system trust store changes. See [test scope and measurements](TESTING.md).
 
+## Offline shell updates
+
+After release approval, build the proxy from a clean tracked checkout. Keep each build's HTML, hashed assets, icons, manifest and root `/sw.js` together. Retain the previous proxy image. Check the script and manifest return JavaScript and manifest JSON with `Cache-Control: no-cache`. A missing hashed asset must return 404. Verify a new browser profile and an upgraded one. Close all old tabs and standalone windows to let a waiting worker activate, then reopen online before testing airplane mode.
+
+To roll back, restore the last compatible proxy bundle including its worker at the same URL and scope. A broken install leaves the prior shell active. If returning to a release that predates the worker, serve a temporary retirement script at `/sw.js` with JavaScript MIME and revalidation. Have it wait for old tabs to close, delete only cache names matching `^krikbuzz-shell-[a-f0-9]{64}$` on activation and unregister its own registration. Leave it available for returning clients. Returning HTML or removing the script can strand the installed worker. Keep unrelated caches, IndexedDB, cookies and other origin data intact. Verify an existing profile receives the rollback online, closes all tabs and reopens on the expected version. No database or inference changes are needed for a shell rollback.
+
 ## Check the existing EC2 host
 
 Use strict SSH host verification, an existing local identity and no agent forwarding. Check the instance ID, region and zone against the approved target. Inspect `ip route`, `ss -lnt`, `df -h /`, `free -h`, `timedatectl`, `sudo ufw status verbose` and `systemctl --failed`. Confirm the Elastic IPv4 association and the security group separately in EC2 before activation. Restrict SSH to the administrative source. Only Caddy needs inbound TCP 80 and 443 for the application. Review IPv6 separately.
