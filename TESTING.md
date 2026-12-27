@@ -4,6 +4,16 @@
 
 [Live match](https://krikbuzz.in) · [Local setup](README.md#run-locally) · [Replay design](ARCHITECTURE.md#joining-live-traffic)
 
+### API update at 116f0a8
+
+API A and then API B moved to `116f0a8`. Caddy/PWA stayed at `65c00a8` with all eight response hashes unchanged. The recap worker stayed at `2bfdd20`. Both simulators, the publisher and commentary stayed at `d2815ed`. The eight unaffected services retained their identities and start times. Direct health, readiness, replay and the next live delivery passed on each API. Public HTTPS and WebSocket checks passed after each switch.
+
+A fresh guest applied all 35 deliveries from 33,736 through 33,770 in order. Frames and applied state matched HTTP history through watermark 33,768 and two further deliveries. During B's switch Caddy recorded one WebSocket 502 as the first reconnect failed. The guest reached ready again after 1.315 seconds with no missed delivery to replay. The guest edited an Ask draft without submitting it. The [delivery answers](#local-delivery-lookup) used a controlled planner locally. Real-provider delivery planning and `dotsFaced` selection remain unverified.
+
+Sixteen samples over 15 minutes showed ten healthy services and zero publication backlog across the rollover into Game 142. The 410 deliveries from 33,735 through 34,144 were consecutive. The maximum persisted gap was 2,506 ms. This was a release observation, separate from the earlier 50-client trial. All 410 commentary lines were ready at the final check despite one timeout. Their wording was not independently checked. Game 141 innings one and Game 142 innings one had ready recaps. The Game 141 innings two recap failed after three invalid results. The game closed at #33,900.
+
+### Earlier release at 65c00a8
+
 Both APIs and the Caddy/PWA image advanced to `65c00a8`. The recap worker stayed at `2bfdd20`. Both simulators, the publisher and commentary stayed at `d2815ed`. PostgreSQL and Redis remained in place.
 
 **Release verification at `65c00a8`.** An incomplete offline cache required a clean locked install from the trusted registry. Both migration runs, seed, build, formatting, lint and type checks passed. The 671 tests passed without skips across unit and contract (405), integration (169), browser (84) and built PWA (13).
@@ -61,7 +71,7 @@ The Windows check used Node 24 and an isolated source export with a separate cop
 
 ## Local delivery lookup
 
-The API correction is local only. Run `npm.cmd run test:ask` with the [isolated services](#local-verification). The [route regression](tests/integration/ask.test.ts) plays 93 legal deliveries, a wide, a six and two dots. At `65c00a8` the controlled planner's label lookup at `15.4` missed the wide at #94 and later returned only #95. The parser rejected `15.6` before planning.
+Run `npm.cmd run test:ask` with the [isolated services](#local-verification). The [route regression](tests/integration/ask.test.ts) plays 93 legal deliveries, a wide, a six and two dots. At `65c00a8` the controlled planner's label lookup at `15.4` missed the wide at #94 and later returned only #95. The parser rejected `15.6` before planning.
 
 | First innings request                      | Local result                                    | Evidence as sequence and completed overs |
 | ------------------------------------------ | ----------------------------------------------- | ---------------------------------------- |

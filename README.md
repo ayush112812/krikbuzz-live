@@ -12,7 +12,7 @@
 4. **Chat** shows recent match messages. Posting requires a signed-in account and an available moderator.
 5. **Ask** accepts a typed question such as “Who is the top scorer?” Check the answer's game and sequence against the scorecard. Provider availability and usage limits apply even to guests.
 
-**Ask by delivery.** On the 27 December 2026 deployment (`65c00a8`), use the delivery's sequence from the current game with a `#` prefix. A position lookup can miss a wide or reject a sixth ball. The [local API correction](TESTING.md#local-delivery-lookup) lists repeated attempts in order, asks which innings when needed and accepts both `15.6` for the sixth position and `16.0` for the completed over. It has not been deployed.
+**Ask by delivery.** Give the innings and feed position or use a `#` prefix for an exact sequence in the current game. The [API update](TESTING.md#api-update-at-116f0a8) lists repeated attempts in order and asks which innings when needed. Position `15.6` can include a wide and a legal ball. Completed over `16.0` selects only the legal ball. Both APIs moved to `116f0a8` on 27 December 2026 with the existing `65c00a8` PWA. The delivery answers were verified with a controlled planner.
 
 **Offline demo.** Use a normal browser profile and visit online during a chase. Wait for **Scorecard available offline**, note the target and both scores, then close the tab. Disconnect, reopen the same address and reload. Compare both innings and the saved time. Reconnect after an over and watch the match return to Live. The last completed save can trail the screen. The app never queues offline submissions.
 
@@ -110,7 +110,7 @@ Use the returned prediction window. The original three fields suffice. Optional 
 | M6 · AI              | 362 commentary lines checked at `32f958a`. Dot-ball ranking and delivery fixes tested with controlled planners          |
 | M7 · Interface       | Responsive views, keyboard focus, loading, empty, failure and reconnect states. Desktop browser and mobile-width checks |
 | G1 · Two hubs        | Redis notifications and PostgreSQL recovery. Exact public load split unknown                                            |
-| G2 · Recaps          | Four new recaps were ready in the `65c00a8` window. Older failures and held jobs remained                               |
+| G2 · Recaps          | Two ready and one failed during the API update. Final scores remain available                                           |
 | Offline PWA          | Public fresh install and existing-profile upgrade verified in Edge                                                      |
 | Voice                | Optional editable draft. Automated tests use simulated recognition                                                      |
 | Wicket notifications | Not implemented                                                                                                         |
@@ -121,6 +121,6 @@ The review window runs through 31 January 2027. Provider errors, spending contro
 
 ChatGPT and Gemini helped compare replay designs and review strike rotation. Codex assisted with planning, implementation, code review, documentation, regression tests and release verification. The original AI usage log (`3ad07b9`) records a rejected suggestion to discard earlier games because it would strand reconnecting fans. Keeping one match cursor across games let ten clients recover all 60 missing receipts across a game rollover in the public trial.
 
-Codex reproduced a missing wide in Ask, implemented the local API correction and checked the answers against the unchanged feed and evidence view using a controlled planner.
+Codex reproduced a missing wide in Ask, implemented the API correction and checked the answers against the unchanged feed and evidence view using a controlled planner.
 
 At runtime Cloudflare Granite selects grounded commentary. Groq GPT-OSS 20B moderates chat and selects recap highlights. GPT-OSS 120B proposes Ask operations. Server code computes and checks the statistics. These services are separate from development assistance.
