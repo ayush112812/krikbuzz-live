@@ -29,7 +29,7 @@
     "dev:server": "node --env-file-if-exists=.env --watch --import tsx server/src/main.ts",
     "dev:client": "vite client",
     "start": "node --env-file-if-exists=.env server/dist/main.js",
-    "db:migrate": "node --env-file-if-exists=.env --import tsx server/src/migrate.ts",
+    "db:migrate": "npm run build:shared && node --env-file-if-exists=.env --import tsx server/src/migrate.ts",
     "db:generate": "drizzle-kit generate --dialect postgresql --schema ./server/src/schema.ts --out ./server/drizzle",
     "db:seed": "npm run build:shared && node --env-file-if-exists=.env --import tsx server/src/seed.ts",
     "account:create": "npm run build:shared && node --env-file-if-exists=.env --import tsx server/src/account.ts",

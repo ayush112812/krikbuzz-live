@@ -18,7 +18,7 @@ To try locally, start the development services below, then run `npm.cmd run buil
 
 ## Run locally
 
-Use Node.js 24, npm 11 and Docker Compose v2 with Linux containers. Run these commands from the project root in PowerShell.
+Use Node.js 24, npm 11 and Docker Compose v2 with Linux containers and support for `up --wait`. Start Docker and leave loopback ports 15432, 6379, 3000 and 5173 free. Run these commands from the project root in Windows PowerShell. On macOS or Linux use `npm` in place of `npm.cmd`.
 
 ```powershell
 npm.cmd ci
@@ -27,6 +27,8 @@ npm.cmd run db:migrate
 npm.cmd run db:seed
 npm.cmd run dev
 ```
+
+The local migration command builds the shared workspace before loading the database schema. It is safe to repeat against the same local database.
 
 The seed creates `demo` and its first game once. Rerunning it preserves existing state. Open [the match](http://127.0.0.1:5173). **Pause feed** holds the list while the score keeps updating. **Show latest** returns to the newest ball. Open **Account** to sign up, log in or check **Server diagnostics**. Logging out, reloading the page or reaching the 30-minute expiry clears the browser session. [Health](http://127.0.0.1:3000/api/health) checks the API. [Readiness](http://127.0.0.1:3000/api/ready) also checks PostgreSQL and Redis.
 

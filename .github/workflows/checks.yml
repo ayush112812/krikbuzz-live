@@ -15,6 +15,13 @@ jobs:
           node-version: 24.24.0
           cache: npm
       - run: npm ci --no-audit --no-fund
+      - name: Check first migration before any other build
+        run: |
+          docker compose up -d --wait
+          npm run db:migrate
+          npm run db:migrate
+          npm run db:seed
+          docker compose stop postgres redis
       - run: npm run lint
       - run: npm run format:check
       - run: npm run typecheck
