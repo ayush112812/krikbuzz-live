@@ -7,12 +7,14 @@
 ## Try it as a guest
 
 1. **Live** shows the score, legal overs, run rate and latest ball. Scroll back to freeze the feed while the score advances. Return to the top or select **Show latest**. The sixth legal ball has label `0.6` in over one and completes `1.0` overs.
-2. **Scorecard** shows batting, dismissals, extras and bowling for each available innings. Open **Previous games** under innings recaps to compare results. In the local build, select the magnifier beside a highlight to focus its claim and exact IDs in **Delivery evidence**. A range covers the deliveries reviewed and can include balls faced by other batters.
+2. **Scorecard** shows batting, dismissals, extras and bowling for each available innings. Open **Previous games** under innings recaps to compare results. Select the magnifier beside a highlight to focus its claim and exact IDs in **Delivery evidence**. A range covers the deliveries reviewed and can include balls faced by other batters.
 3. **Predict** shows the open over and live standings. Sign in before choosing a bucket. Even a first wide locks that over.
 4. **Chat** shows recent match messages. Posting requires a signed-in account and an available moderator.
 5. **Ask** accepts a typed question such as “Who is the top scorer?” Check the answer's game and sequence against the scorecard. Provider availability and usage limits apply even to guests.
 
-**Offline demo.** Use a normal browser profile and visit online during a chase. Wait for **Scorecard available offline** (**Available offline** on the earlier release), note the target and both scores, then close the tab. Disconnect, reopen the same address and reload. Compare both innings and the saved time. Reconnect after an over and watch the match return to Live. The last completed save can trail the screen. The app never queues offline submissions.
+**Ask by delivery.** On the 27 December 2026 deployment (`65c00a8`), use the delivery's sequence from the current game with a `#` prefix. A position lookup can miss a wide or reject a sixth ball. The [local API correction](TESTING.md#local-delivery-lookup) lists repeated attempts in order, asks which innings when needed and accepts both `15.6` for the sixth position and `16.0` for the completed over. It has not been deployed.
+
+**Offline demo.** Use a normal browser profile and visit online during a chase. Wait for **Scorecard available offline**, note the target and both scores, then close the tab. Disconnect, reopen the same address and reload. Compare both innings and the saved time. Reconnect after an over and watch the match return to Live. The last completed save can trail the screen. The app never queues offline submissions.
 
 For an upgrade, revisit online, close all tabs and installed windows for this site, leave the browser running briefly, then reopen online before repeating the offline check. Immediate shutdown delayed activation in testing. Keep the same profile and leave site data and unrelated caches intact. Private browsing or storage eviction can remove offline access.
 
@@ -56,7 +58,7 @@ Development skips the service worker. For the offline demo leave the API running
 
 ## Test access
 
-The public guest path was checked in a fresh browser. Use **Account → Sign up** with your own test email, display name and an 8–256 character password to create a fan. Log out and log in with the same email and password. Try a pick for the displayed open over and check your points after settlement. The [26 December public check](TESTING.md#public-functional-checks) verified fan signup (201), login (200), denial of simulation (403) and one settled prediction. The latest public check opened the account dialogs without creating a user or submitting a pick. No shared login or public admin credential is provided.
+The public guest path was checked in a fresh browser. Use **Account → Sign up** with your own test email, display name and an 8–256 character password to create a fan. Log out and log in with the same email and password. Try a pick for the displayed open over and check your points after settlement. The [26 December public check](TESTING.md#public-functional-checks) verified fan signup (201), login (200), denial of simulation (403) and one settled prediction. The `32f958a` guest check opened the account dialogs without creating a user or submitting a pick. No shared login or public admin credential is provided.
 
 To verify both APIs **without a public login**, use a fresh clone with the dependencies above installed. Choose an unused Compose project name and free loopback ports 15433 and 56379. The test creates disposable accounts, tries to request an admin role at signup and verifies the server returns a fan. It checks the exact health body and expects simulation responses of 401 for a guest, 403 for the fan and 200 for an admin outside cooldown on each API.
 
@@ -102,13 +104,13 @@ Use the returned prediction window. The original three fields suffice. Optional 
 | -------------------- | ----------------------------------------------------------------------------------------------------------------------- |
 | M1 · Accounts        | Fan signup, login and server-enforced admin simulation. Local role checks                                               |
 | M2 · Score           | Persistent deliveries, legal overs, two innings and a looping 2.5-second simulator                                      |
-| M3 · Realtime        | Ordered replay. One public 50-client run bounded every live receipt below one second                                    |
+| M3 · Realtime        | Ordered replay. One public 50-client run at `32f958a` bounded every live receipt below one second                       |
 | M4 · Predictions     | One pick per fan per over. Exact, adjacent and other buckets earn 10, 3 and 0 points. Live standings                    |
 | M5 · Chat            | Five attempts per user per ten seconds across hubs. Moderation precedes acceptance. Classification can err              |
-| M6 · AI              | 362 grounded commentary lines checked publicly. Repaired Ask tested with controlled providers only                      |
+| M6 · AI              | 362 commentary lines checked at `32f958a`. Dot-ball ranking and delivery fixes tested with controlled planners          |
 | M7 · Interface       | Responsive views, keyboard focus, loading, empty, failure and reconnect states. Desktop browser and mobile-width checks |
 | G1 · Two hubs        | Redis notifications and PostgreSQL recovery. Exact public load split unknown                                            |
-| G2 · Recaps          | One innings failed after three invalid results. The next three each had three verified highlights after refresh         |
+| G2 · Recaps          | Four new recaps were ready in the `65c00a8` window. Older failures and held jobs remained                               |
 | Offline PWA          | Public fresh install and existing-profile upgrade verified in Edge                                                      |
 | Voice                | Optional editable draft. Automated tests use simulated recognition                                                      |
 | Wicket notifications | Not implemented                                                                                                         |
@@ -118,5 +120,7 @@ The review window runs through 31 January 2027. Provider errors, spending contro
 ## AI usage log
 
 ChatGPT and Gemini helped compare replay designs and review strike rotation. Codex assisted with planning, implementation, code review, documentation, regression tests and release verification. The original AI usage log (`3ad07b9`) records a rejected suggestion to discard earlier games because it would strand reconnecting fans. Keeping one match cursor across games let ten clients recover all 60 missing receipts across a game rollover in the public trial.
+
+Codex reproduced a missing wide in Ask, implemented the local API correction and checked the answers against the unchanged feed and evidence view using a controlled planner.
 
 At runtime Cloudflare Granite selects grounded commentary. Groq GPT-OSS 20B moderates chat and selects recap highlights. GPT-OSS 120B proposes Ask operations. Server code computes and checks the statistics. These services are separate from development assistance.

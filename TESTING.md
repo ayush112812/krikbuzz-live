@@ -4,7 +4,17 @@
 
 [Live match](https://krikbuzz.in) · [Local setup](README.md#run-locally) · [Replay design](ARCHITECTURE.md#joining-live-traffic)
 
-These results describe one release window. Both API instances and the Caddy/PWA image ran `32f958a`. The summary worker remained on `2bfdd20`. Both simulators, the publisher and commentary remained on `d2815ed`. PostgreSQL and Redis also stayed in place. Later documentation edits did not deliver new application images.
+Both APIs and the Caddy/PWA image advanced to `65c00a8`. The recap worker stayed at `2bfdd20`. Both simulators, the publisher and commentary stayed at `d2815ed`. PostgreSQL and Redis remained in place.
+
+**Release verification at `65c00a8`.** An incomplete offline cache required a clean locked install from the trusted registry. Both migration runs, seed, build, formatting, lint and type checks passed. The 671 tests passed without skips across unit and contract (405), integration (169), browser (84) and built PWA (13).
+
+**Public guest checks.** The deployed recap evidence controls and both innings labels worked. The shell upgraded and the scorecard recovered offline. In Game 129 the guest resumed from 30,969 and applied all 16 missed attempts from 30,970 through 30,985 in order. Fourteen were legal. Replay ended at 3.4 overs. The recovered 34/1 at 3.5 included the first subsequent live delivery, 30,986.
+
+**Limits of that window.** Four newly completed innings had ready recaps. Earlier failures, including Game 106, and older recaps held out of processing remained. Commentary readiness alone does not establish factual accuracy. An earlier moderation check accepted one of two test insults. Real-provider selection of `dotsFaced`, hardware speech recognition and physical Android behavior remain unconfirmed. Reloading signs the fan out. Signing in again recovers the same game's saved picks and points.
+
+## Earlier public checks at `32f958a`
+
+The following load, browser and content observations belong to the earlier API and Caddy/PWA release. The `65c00a8` checks did not repeat the load trial.
 
 ### One external 50-client run
 
@@ -49,11 +59,29 @@ Use the [test services](#local-verification) and Edge. Run `npm.cmd run test:e2e
 
 The Windows check used Node 24 and an isolated source export with a separate copy of the installed packages checked against the lockfile. The unit and contract suite passed 405/405 and the browser suite passed 84/84. Vite logged a socket reset during the interrupted-feed test. A separate built-client check supplied the existing fielder refusal at game 112, #26846. It stayed pinned at 14.5 overs when the score reached 15.3. The browser checks cover simulated touch, keyboard focus and live-region text. Physical phones, spoken screen reader output and real provider responses remain unverified here.
 
-## Local Ask regressions after the public release
+## Local delivery lookup
+
+The API correction is local only. Run `npm.cmd run test:ask` with the [isolated services](#local-verification). The [route regression](tests/integration/ask.test.ts) plays 93 legal deliveries, a wide, a six and two dots. At `65c00a8` the controlled planner's label lookup at `15.4` missed the wide at #94 and later returned only #95. The parser rejected `15.6` before planning.
+
+| First innings request                      | Local result                                    | Evidence as sequence and completed overs |
+| ------------------------------------------ | ----------------------------------------------- | ---------------------------------------- |
+| `0.6`                                      | Two runs                                        | #6 at 1.0                                |
+| `15.4` pinned at #94                       | Wide, even when the six arrived during planning | #94 at 15.3                              |
+| `15.4` through #97                         | Wide, then six                                  | #94 at 15.3 and #95 at 15.4              |
+| `15.5`                                     | Dot                                             | #96 at 15.5                              |
+| `15.6` or `16.0`                           | Dot                                             | #97 at 16.0                              |
+| `#94`                                      | Wide at position 15.4                           | #94 at 15.3                              |
+| Score after 94 legal balls or `15.4` overs | Coast 123/8                                     | #1 through #95, sample #95 at 15.4       |
+
+The [hand-counted cases](tests/unit/ask.test.ts) cover consecutive extras, a wide after the over, the final sixth ball, a chase won on an extra, repeated positions in different innings and conflicting plans. A local Edge check rendered the answers and expanded samples at 320 pixels with the unchanged PWA. All eight rebuilt routes and assets checked against the retained `65c00a8` digests matched, including the worker. No real planner or public service was used.
+
+**Local candidate verification.** Windows used Node 24.24.0, a clean source export, installed dependencies checked against the lockfile, and disposable PostgreSQL and Redis on separate loopback ports. Formatting, lint, type checks and production build passed. The 679 distinct passes comprised `npm.cmd test` (408 unit and four contract), `npm.cmd run test:integration` (170), `npm.cmd run test:e2e` (20 Ask and simulated voice, then the other 64) and `npm.cmd run test:pwa` (13). No cases were skipped in those suites. The 229 focused Ask passes overlap. Vite logged socket resets during browser tests.
+
+## Ask regressions included in `65c00a8`
 
 ### Dot-ball leaders
 
-Run `npm.cmd run test:ask` with the [isolated services](#local-verification). A controlled `get_leaders` plan with `dotsFaced` for “Which batsman has faced the most dot balls in the first innings?” originally failed local validation with HTTP 503 and `X-Ask-Error: invalid-plan`. The provider schema also lacked this metric. This simulation cannot identify the cause of a past live error. With the new metric the same request reserves 3,697 units instead of 3,522 using the adapter's byte-based estimate and a 512-token output ceiling. The adapter reserves capacity before usage is known.
+Run `npm.cmd run test:ask` with the [isolated services](#local-verification). A controlled `get_leaders` plan with `dotsFaced` for “Which batsman has faced the most dot balls in the first innings?” originally failed local validation with HTTP 503 and `X-Ask-Error: invalid-plan`. The provider schema also lacked this metric. This simulation cannot identify the cause of a past live error. In that regression run the same request reserved 3,697 units instead of 3,522 using the adapter's byte-based estimate and a 512-token output ceiling. The adapter reserves capacity before usage is known.
 
 In the hand-counted fixture, a wide, a no-ball, a bye and a leg bye score team runs. Rao faces a dot at #5 and takes a single at #6. Das ties at #7 and leads with two on a scoreless catch at #8. After ten wickets Jain faces three dots at #18–20 in the chase. The separate database test holds the planner across #6. The request pinned at #5 keeps Das and Rao tied on one each (#2 and #5). Three fresh “played most dot ball” variants find Rao on two (#5 and #6). Sending `dots` as a leader metric still gives 503. The five attempts produce four successful ledger entries and one invalid entry, with no automatic retry.
 
