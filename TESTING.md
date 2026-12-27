@@ -2,7 +2,7 @@
 
 ## Offline scorecard
 
-On 27 December 2026 the local candidate based on `2bfdd20` ran on Windows, Node 24.24.0 and Edge with isolated PostgreSQL and Redis, seeded deliveries and fixture providers. Start the [test services](#local-verification), then run these checks separately.
+On 27 December 2026 the local candidate `84347cc` ran on Windows, Node 24.24.0 and Edge with isolated PostgreSQL and Redis, seeded deliveries and fixture providers. Start the [test services](#local-verification), then run these checks separately.
 
 ```powershell
 $env:PLAYWRIGHT_CHANNEL = 'msedge'
@@ -26,6 +26,12 @@ Local regressions passed 332 unit and contract cases (`npm.cmd test`), 240,136 g
 | `test:distributed` |   2,500/2,500 | 24.21 |  42.73 |  50.55 |  52.40 |
 
 The distributed run split 25 clients per hub over 218–267. The longest persisted interval was 2,522 ms. Neither run had missing, duplicate, invalid, out-of-order or one-second receipts. Ten returning clients recovered all 60 missed receipts across game end at 250. Separate hub recovery matched 135/135 replays. `test:live` resumed through 5 and received 6. Its first startup was 7,207 ms past the fixture deadline before any persisted interval. `test:timing` peaked at 2,568.39 ms over 30 intervals. `test:mixed` matched 1,643 receipts including 12 replays with a 2,520 ms maximum database gap.
+
+Lint, formatting, typecheck, build and all 160 integration tests passed. The first development browser run caught a disabled signup field when the score was delayed. Text fields now remain editable while the button and handler prevent submission. Editing during that run also triggered a second snapshot in the handoff test. With the source fixed in place, all 54 development cases passed. The 12 production-build cases passed again, including Enter on offline drafts and a same-tab reconnect before logout.
+
+The first local Compose startup returned a failure despite eight healthy containers at inspection. The cause is unresolved. A fresh isolated `test:production` run passed without changing thresholds. Caddy returned the expected script and manifest MIME types with revalidation and a 404 for a missing chunk. The phone viewport rejoined WSS after a hub stop, then closed the tab and relaunched the saved card offline over local HTTPS.
+
+The Caddy probe measured 2,500/2,500 live receipts over 39–88, split 25 clients per hub. On the shared Docker clock, stored time to receipt was 29/82/195/198 ms at p50/p95/p99/max. The longest persisted interval through 96 was 2,507 ms. Ten reconnects replayed 60 receipts in at most 102.53 ms per client. Another 340 live receipts peaked at 38 ms. There were no missing, duplicate, inverted, mismatched or over-budget deliveries. Separate fault drills deliberately stopped both simulators (17,162 ms gap) and restarted the stack (36,854 ms late at 36). The restore resumed beyond 97.
 
 Public verification remains open. In a normal phone browser on the approved HTTPS release, wait for **Available offline** in the chase, record both cards and sequence, close the tab, use airplane mode and reopen the root. Compare both innings, verify the timestamp survives reload and reconnect after an over. Check ordered recovery and the current game against public history.
 
