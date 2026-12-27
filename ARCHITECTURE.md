@@ -1,26 +1,46 @@
 # Architecture
 
+## Following a delivery
+
 ```mermaid
 flowchart TD
-  Simulator[Simulator and warm standby] --> Writer[Lock match, score, allocate sequence]
-  Admin[Authorized manual tick] --> Writer
-  Writer --> PG[(PostgreSQL history, checkpoint and published_at)]
-  PG -->|NOTIFY and 250 ms sweep| Publisher[Ordered publisher per match]
-  Cutover[Migration saves publish_after] --> Publisher
-  Publisher -->|Lease check and atomic write| Redis[(Redis Pub/Sub and recent 1,000)]
-  Redis -->|Publish succeeds| Ack[Mark published_at]
-  Ack --> PG
-  Redis -->|Hint| A[Fastify A, ordered dispatcher and sockets]
-  Redis -->|Hint| B[Fastify B, ordered dispatcher and sockets]
-  PG -->|LISTEN, 250 ms reconciliation and replay| A
-  PG -->|LISTEN, 250 ms reconciliation and replay| B
-  Fan[Fan on HTTPS and WSS] --> C[Caddy]
-  C --> SPA[Compiled client]
-  C --> A
-  C -->|Resume with last applied sequence| B
-  A --> Auth[Shared Redis auth limit and signing configuration]
-  B --> Auth
+  Fan["Browser · score, feed and applied cursor"] <-->|HTTPS and WSS| Edge["Caddy"]
+  Fan --> Store["IndexedDB scorecard · Cache Storage shell"]
+  Edge --> A["Fastify and WebSocket hub A"]
+  Edge --> B["Fastify and WebSocket hub B"]
+  Sim["Simulator and warm standby"] --> Writer["One locked match transaction"]
+  Admin["Admin request at either API"] --> Writer
+  Writer --> PG[("PostgreSQL · games, deliveries and outbox")]
+  PG -->|Commit notification and sweep| Pub["Ordered publisher"]
+  Pub -->|Cache and publish| R[("Redis")]
+  Pub -->|Acknowledge after publication| PG
+  R -->|Sequence hints| A
+  R -->|Sequence hints| B
+  PG <-->|Reads, writes and recovery| A
+  PG <-->|Reads, writes and recovery| B
+  PG <-->|Claim work and save checked output| Jobs["Commentary and recap workers"]
+  Jobs --> Models["Server-side model adapters"]
+  A -->|Ask and moderation| Models
+  B -->|Ask and moderation| Models
 ```
+
+Suppose a fan has applied ball 500. The active simulator locks the match, checks the deadline, scores the next attempt and advances the row counter to 501. It writes the ball, updates the game and cards, settles any finished over and records any innings ending together. A rollback leaves 501 available. Even the first delivery of the next game uses the same match counter.
+
+After commit, the publisher writes the recent payload and sends a Redis hint before acknowledging the outbox row. A crash in between can repeat the hint. Both hubs independently read the committed range. If Redis disappears and only 502 is announced, PostgreSQL notification or polling still wakes each ordered dispatcher. Neither can skip 501. Only consecutive deliveries advance the browser cursor. See [joining live traffic](#joining-live-traffic) for the reconnect race.
+
+The browser saves the public card, timestamp and matching applied sequence in a single IndexedDB transaction. An offline reload shows the saved time, disables writes and never schedules a submission for later. A newer match snapshot cannot silently replace the missing replay.
+
+### What changes at 100,000 fans?
+
+A [local payload sample](TESTING.md#local-payload-sample) measured a mean 1,597.17 UTF-8 bytes per ball at 2.5-second intervals. For one popular match, assuming every fan receives every delivery without compression, the estimates are as follows.
+
+- Each burst moves about `1,597.17 × 100,000 = 159.7 MB` of application payload. Average throughput is `159.7 / 2.5 = 63.9 MB/s` or about **511 Mbit/s**.
+- Finishing that burst within one second needs at least **1.28 Gbit/s** of aggregate payload throughput, even before allowing for transaction, dispatch and network latency. Framing, TLS, retransmission, heartbeats, chat, rankings, commentary and replay add traffic.
+- Each socket has a 512 KiB queue cutoff. If all 100,000 approached it together, queued bytes alone could approach **48.8 GiB**. The cutoff bounds queue growth. The server does not allocate that amount up front. A slow reader gets a resumable close instead of silently losing balls.
+
+Measure burst egress and queue growth first, alongside event-loop delay, send time, resident memory per connection, descriptor use, disconnects and the slowest receipt. Two hubs on one host share the NIC, CPU, proxy and failure domain. If egress or dispatch dominates, spread hubs and edge capacity across hosts and remeasure skew, keeping one ordered dispatcher per match on each hub.
+
+Measure a reconnect storm separately. Track pool waits, repeated range reads, cache validation misses and time to ready. Coalesce identical immutable range reads and bound replay concurrency if database load dominates. Track prediction lock waits near the first ball, settlement duration and writer lateness. More hubs cannot remove that row lock. Keep the authoritative cutoff and test any admission or batching change against both orderings of the race. The [public run](TESTING.md#public-release-on-27-december-2026) tested 50 clients. These estimates do not establish capacity at 100,000.
 
 The client and API share a strict health response contract. Vite serves the client on loopback and proxies relative API requests and WebSocket upgrades. No provider configuration enters the client.
 
@@ -41,6 +61,15 @@ Fastify owns the storage lifecycle. Health always returns HTTP 200 with `{"statu
 PostgreSQL is the durable store. Redis is replaceable. Compose binds development services to loopback on ports 15432 and 6379. The test profile uses separate containers, volumes and ports 15433 and 56379. Each database has its own non-superuser owner and password. The test verifies its identity before migrating.
 
 ## Match storage
+
+| Durable record                   | Key and purpose                                                                                    |
+| -------------------------------- | -------------------------------------------------------------------------------------------------- |
+| `users`                          | UUID, unique normalized email, password hash and current role                                      |
+| `matches` → `games` → `balls`    | Match ID, then match plus game ID, with a separate match-wide sequence for each attempted delivery |
+| `predictions`                    | Fan, match, game, innings and over identify one immutable choice. Settlement updates its points    |
+| `chat_heads` and `chat_messages` | A per-match head assigns ordered message positions separately from the delivery cursor             |
+| `innings_summaries`              | One row per match, game and innings, tied to its final sequence                                    |
+| `ai_requests` and `ai_totals`    | Reservation ID and aggregated time buckets support shared admission across processes               |
 
 Drizzle runs versioned SQL explicitly. Generate changes with `npm run db:generate` and review the SQL before migrating. A deferred foreign key in the migration lets the seed insert a match and its current game in one transaction. Only the transaction creating the match can seed the roster. Startup never replaces data.
 
@@ -169,6 +198,8 @@ Ten wickets or 120 legal balls close an innings. The first card is retained whil
 
 ## Predictions and standings
 
+The over strip retains all attempts, including extras, until six legal balls complete the over. A sixth legal delivery labelled `0.6` completes `1.0` overs. Its strip remains visible until the next attempt. The server can already accept a pick for the next over. Use the live window even when reading an older, paused feed. For example, a first wide leaves the count at zero legal balls but closes that over. Picks pay 10 for the exact bucket, 3 for either adjacent bucket and 0 for the opposite extreme.
+
 The snapshot and the submission transaction use the same `predictionWindow`. After authentication, one read joins the current game to an existing pick for that fan, innings and over. It can only reject a repeat. This costs an extra read for a new pick and keeps committed repeats out of the writer's lock queue.
 
 Every potential insert locks the same match row as the writer with `FOR UPDATE` and checks the window on the fresh row. The returned counters include any earlier committed delivery. The first attempt sets `over_started` even on a wide or no-ball. A prepared innings opens over 1 and there is no following over during over 20. The optional `X-Game-Id` pins a request across rollover because the three JSON fields alone can repeat. The composite primary key resolves duplicate submissions on different hubs without overwriting a pick.
@@ -186,6 +217,8 @@ Accepting a pick leaves the delivery watermark unchanged. A delayed board respon
 After dispatching a closing ball each hub asynchronously checks the standings, coalescing boundaries during catch-up. Unchanged standings produce no frame. Failed reads retry on reconciliation. Redis loss follows the normal PostgreSQL delivery recovery path. A `leaderboard` frame has `matchId`, `gameId`, `through` and `leaderboard`. It has no ball sequence. A large board or tight send budget can replace the list with `null` to request an HTTP refresh. Replaying sockets skip these frames and refresh after `ready`. This keeps ranking queries outside delivery publication. Aggregating the full game each time trades simplicity for a larger read as participation grows.
 
 ## Fan chat
+
+Five attempts per authenticated user fit in a rolling ten-second window across both APIs. The sixth returns 429. A moderation block returns 422. Unavailable moderation returns 503. Neither path writes a chat row or publishes a message.
 
 Authentication supplies the account ID and current display name. A short match read captures the intended game before moderation. The shared Redis script reserves a unique attempt using Redis time, expiry and a separate HMAC of the chat scope and user ID. A reconnect or a change of API cannot reset the allowance. Both APIs must share a signing key and namespace. An unavailable limiter closes sends. Loss of Redis data resets the ten-second window.
 

@@ -1,6 +1,12 @@
 # Single-host operations
 
-The production stack targets Ubuntu 24.04 LTS with Docker Engine, the [Compose v2 or v5 plugin](https://docs.docker.com/compose/intro/history/) and DNS pointing to Caddy. Two hubs share one machine. Losing that host stops every service. See the [public verification results](TESTING.md#public-launch) for the observed scope and outstanding failures.
+The production stack targets Ubuntu 24.04 LTS with Docker Engine, the [Compose v2 or v5 plugin](https://docs.docker.com/compose/intro/history/) and DNS pointing to Caddy. Two hubs share one machine. Losing that host stops every service. See the [public verification results](TESTING.md#public-release-on-27-december-2026) for the observed scope and outstanding failures.
+
+**Check the release map first.** The 27 December deployment ran API A, API B and the complete Caddy/PWA bundle at `32f958a`, the summary worker at `2bfdd20`, and both simulators, publisher and commentary at `d2815ed`. The database and Redis stayed in place. A single checkout or `KB_RELEASE` value cannot reconstruct that selection.
+
+The base examples below are for initial provisioning or isolated rehearsal. Before an authorized update, match every service to the protected inventory, image digest, project, settings, activation boundaries and command overrides. Preserve the live-only recap cutoff and held jobs. Use the approved project name in `PROJECT` and an owner-only absolute path outside the repository in `STATE_DIR`. Keep the private release manifest, commands, checksums, credentials and backup recipient records separately. Never post the rendered configuration.
+
+For a compatible application-only change, compare the effective plans privately and reject unrelated differences. Verify the encrypted backup off-host in an empty isolated database, including all nine migrations, usage accounting and recap retry mappings. Check a read-only guest across the switch. Drain and replace one API at a time with a healthy peer. Verify each image, health, readiness, ordered replay and another live delivery before continuing. Replace the complete proxy bundle separately while preserving TLS volumes. Recheck unaffected service identities. On a regression restore only the affected compatible images, one at a time, keeping newer data and accounting. Monitor every minute for at least 15 minutes and across rollover.
 
 ## Rehearse on a development machine
 
@@ -18,7 +24,7 @@ Only the rehearsal overlay publishes these two loopback ports. Caddy uses its in
 
 ## Offline shell updates
 
-After release approval, build the proxy from a clean tracked checkout. Keep each build's HTML, hashed assets, icons, manifest and root `/sw.js` together. Retain the previous proxy image. Check the script and manifest return JavaScript and manifest JSON with `Cache-Control: no-cache`. A missing hashed asset must return 404. Verify a new browser profile and an upgraded one. Close all old tabs and standalone windows to let a waiting worker activate, then reopen online before testing airplane mode.
+After release approval, build the proxy from a clean tracked checkout. Keep each build's HTML, hashed assets, icons, manifest and root `/sw.js` together. Retain the previous proxy image. Check the script and manifest return JavaScript and manifest JSON with `Cache-Control: no-cache`. A missing hashed asset must return 404. Verify a new browser profile and an upgraded one. Close all old tabs and standalone windows to let a waiting worker activate, then reopen online before testing airplane mode. Keep the browser process running briefly after closing controlled tabs. Verify the active worker and asset hashes, then confirm the saved scorecard, replay cursor and unrelated storage survive a normal reopen. Do not clear site data to force activation.
 
 To roll back, restore the last compatible proxy bundle including its worker at the same URL and scope. A broken install leaves the prior shell active. If returning to a release that predates the worker, serve a temporary retirement script at `/sw.js` with JavaScript MIME and revalidation. Have it wait for old tabs to close, delete only cache names matching `^krikbuzz-shell-[a-f0-9]{64}$` on activation and unregister its own registration. Leave it available for returning clients. Returning HTML or removing the script can strand the installed worker. Keep unrelated caches, IndexedDB, cookies and other origin data intact. Verify an existing profile receives the rollback online, closes all tabs and reopens on the expected version. No database or inference changes are needed for a shell rollback.
 
@@ -28,12 +34,12 @@ Use strict SSH host verification, an existing local identity and no agent forwar
 
 Use `sudo docker` on a host with sudo-based administration. Inspect `ps -a`, `volume ls`, `network ls` and the IPAM configuration of existing networks. Check for collisions with the API bridge `172.30.239.0/28`, including VPN and VPC routes. Changing it also requires changing the exact peer address in the API validator, Compose and tests. Avoid publishing storage and API ports even with a firewall. [Docker can divert published traffic before UFW filtering](https://docs.docker.com/engine/network/packet-filtering-firewalls/#docker-and-ufw).
 
-Keep the following directories under the deployment user's home, owned by that user with mode 0700. Check ownership and reject symlinks before reusing paths.
+Use a protected directory outside the checkout. Verify ownership, mode 0700 and absence of symlinks. The names below are examples.
 
-- `~/.krikbuzz/incoming/` holds checked archives and their checksums.
-- `~/.krikbuzz/releases/<full-commit>/` holds a separate tracked tree per release. Retain the previous compatible release and image tags for rollback.
-- `~/.krikbuzz/.env.production` is a private 0600 file generated only after hostname approval.
-- `~/.krikbuzz/backups/` stages encrypted copies. `~/.krikbuzz/scripts/` is reserved for reviewed host maintenance jobs. Use the versioned tools in each release's `ops/` for setup.
+- `$STATE_DIR/incoming/` holds checked archives and their checksums.
+- `$STATE_DIR/releases/<full-commit>/` holds a separate tracked tree per release. Retain the previous compatible release and image tags for rollback.
+- `$STATE_DIR/.env.production` is a private 0600 file generated only after hostname approval.
+- `$STATE_DIR/backups/` stages encrypted copies. `$STATE_DIR/scripts/` is reserved for reviewed host maintenance jobs. Use the versioned tools in each release's `ops/` for setup.
 
 ## Prepare a release
 
@@ -54,10 +60,10 @@ Keep a private configuration directory outside all releases. From the release di
 ```bash
 set -eo pipefail
 umask 077
-install -d -m 700 "$HOME/.krikbuzz"
-export SETTINGS="$HOME/.krikbuzz/.env.production"
+install -d -m 700 "${STATE_DIR:?}"
+export SETTINGS="${STATE_DIR:?}/.env.production"
 sudo docker run --rm --network none --user "$(id -u):$(id -g)" \
-  -v "$PWD/ops/configure.mjs:/configure.mjs:ro" -v "$HOME/.krikbuzz:/private" \
+  -v "$PWD/ops/configure.mjs:/configure.mjs:ro" -v "${STATE_DIR:?}:/private" \
   node:24.24.0-bookworm-slim@sha256:57701ab7c5e907b8a28c043c4ae5dad66156fc2016bc05602f07d688cf2c0202 \
   node /configure.mjs /private/.env.production "${SITE:?}" "${REV:?}"
 ```
@@ -76,13 +82,9 @@ The owner reports an existing m7i-flex.large in Mumbai with an associated Elasti
 4. Keep inference disabled for the initial checks. For the separately approved AI phase, merge [the selected route settings](ops/ai-profile.example) into the protected file and follow [AI activation](#production-ai-activation). Keep budget approval and secret mounts separate. Verify actual per-feature routes, spend, quality, oldest pending age and live score gaps. Do not substitute an unapproved model on failure.
 5. If AI degrades, disable the workers and roll the hubs back to the base definition. For a routing regression, restore the last compatible Caddy definition, hostname settings and image, validate and recreate only the edge. Preserve certificate volumes. For schema incompatibility follow the separate backup restore procedure. Recheck the score cursor and public routing before reopening traffic.
 
-### Read-only host inspection on 26 December 2026
+### Before provisioning
 
-Strict SSH confirmed the intended Mumbai instance, Ubuntu 24.04.5 LTS, two vCPUs, 7,776 MiB RAM, 2,047 MiB unused swap and 42 GiB available on the 50 GiB disk. The clock was synchronized. Docker Engine 29.10.2 was active and enabled, Compose v5.8.1 and Buildx v0.39.1 were present. The observed routes and Docker networks did not overlap the backend subnet. The only non-loopback TCP listener was SSH. UFW denied incoming traffic by default but allowed TCP 22, 80 and 443 from anywhere on both address families. Verify the security group restricts SSH to the administrative source before launch.
-
-The system resolver returned the intended IPv4 for the apex and a CNAME to the apex for www, with no AAAA answers. Confirm independent DNS, CAA policy, address association, security group ingress, storage encryption and outbound certificate access before opening Caddy. No external HTTP, WSS or certificate test was made.
-
-The host had a staged release and server/proxy images at `2ab4f0b`, PostgreSQL 17.9 and Redis 7.4.8 images, zero containers and zero Docker volumes. Its SQL files 0000–0004 matched the candidate archive byte for byte. It lacks 0005–0007 and the generation overlay. The private deployment directories were mode 0700. No production settings, staged backups or maintenance scripts were present. GPG was installed, with no user keyring directory observed. No running database existed to verify schema, application data or activation cursors. Check for independent backups and confirm first installation before creating storage. The old images alone do not provide a verified rollback.
+Verify host capacity, disk encryption, clock synchronization, subnet conflicts, DNS and firewall policy against the authorized inventory. Check for existing volumes, service-specific overrides and off-host backups before treating a host as empty. Historical pre-launch checks cannot establish current readiness.
 
 ## Release gates
 
@@ -98,7 +100,7 @@ Run the following Bash function in the new tracked release directory. Use a stab
 
 ```bash
 kb() {
-  sudo docker compose --env-file "${SETTINGS:?}" -p krikbuzzprod \
+  sudo docker compose --env-file "${SETTINGS:?}" -p "${PROJECT:?}" \
     -f compose.production.yaml -f compose.public.yaml "$@"
 }
 kb --profile tools config --quiet
@@ -193,7 +195,7 @@ For a controlled account, export `ACCOUNT_EMAIL`, `ACCOUNT_NAME` and `ACCOUNT_PA
   read -rsp 'Password? ' ACCOUNT_PASSWORD
   export ACCOUNT_EMAIL ACCOUNT_NAME ACCOUNT_PASSWORD
   sudo --preserve-env=ACCOUNT_EMAIL,ACCOUNT_NAME,ACCOUNT_PASSWORD docker compose \
-    --env-file "${SETTINGS:?}" -p krikbuzzprod -f compose.production.yaml -f compose.public.yaml \
+    --env-file "${SETTINGS:?}" -p "${PROJECT:?}" -f compose.production.yaml -f compose.public.yaml \
     run --rm -T -e ACCOUNT_EMAIL -e ACCOUNT_NAME -e ACCOUNT_PASSWORD tools node server/dist/account.js fan
 )
 ```
@@ -258,11 +260,11 @@ The commentary worker has two lanes, an eight-second timeout, a 30-second lease 
 
 At published [Granite](https://developers.cloudflare.com/workers-ai/models/granite-4.0-h-micro/), [20B](https://console.groq.com/docs/model/openai/gpt-oss-20b) and [120B](https://console.groq.com/docs/model/openai/gpt-oss-120b) rates, daily gross estimates are 7.21 and 9.37 US cents for Cloudflare and Groq respectively, or 7.93 and 10.34 cents with the allowance. Keep rolling guards at `KB_CF_CENTS=10` and `KB_GROQ_CENTS=15`. Allowances and provider invoices are separate. At the observed 428-ball rate, Granite would use about 7,192 neurons with the allowance. Other traffic shares the daily free allocation.
 
-For stress planning replace three chat reviews, four recaps and two questions in that allowance with unknown responses reserved at 2,400, 3,000 and 6,000 units respectively. Those nine calls consume 31,200 units at output prices. Groq then counts 421,780 units and 11.75 cents/day. At a sustained 36.05 days this projects $4.24, including $3.64 over a full 31-day month. Check the remaining $5 monthly organization allowance before each rollout. For Granite, the 26 December sample from first play at 17:21:00.682 through the 18:18:50 UTC check covered 1,388 successful lines and 12 unknown-usage timeouts across 1,400 attempts (0.857%). The application valued 115,402 known input and 8,338 output tokens at $0.002895690. The 8,879 retained units across those timeouts (739.92 mean, maximum unavailable) added $0.000994448 of exposure. The combined $0.003890138 left $0.096109862 against the ten-cent guard at that snapshot, assuming no other in-window charges. Recheck live reservations before any release.
+For stress planning replace three chat reviews, four recaps and two questions in that allowance with unknown responses reserved at 2,400, 3,000 and 6,000 units respectively. Those nine calls consume 31,200 units at output prices. Groq then counts 421,780 units and 11.75 cents/day. At a sustained 36.05 days this projects $4.24, including $3.64 over a full 31-day month. Check organization-wide headroom and billing restrictions before each rollout. For Granite, the 26 December sample from first play at 17:21:00.682 through the 18:18:50 UTC check covered 1,388 successful lines and 12 unknown-usage timeouts across 1,400 attempts (0.857%). The application valued 115,402 known input and 8,338 output tokens at $0.002895690. The 8,879 retained units across those timeouts (739.92 mean, maximum unavailable) added $0.000994448 of exposure. The historical ledger estimate was $0.003890138 including unknowns. This is neither a monthly projection nor an invoice. Recheck live reservations before any release.
 
 The same sample projects 9.69 cents for 34,560 delivered lines using the cost per successful line, including associated timeouts. For a scenario with 38,016 total attempts, divide the combined exposure by 1,400 attempts instead. That gives 10.56 cents before enforcement. Do not add the timeout reservations again. At that mix roughly 35,988 attempts fit. Reconcile the rolling window, tail latency and retry causes before considering a narrow change to historical admission or pacing. Preserve unknown charges and all existing limits.
 
-The owner's earlier 22.99-neuron reading followed a separate endurance run. A later reading near 01:00 IST on 27 December showed 601.25 neurons and about 263,890 input and 19,140 output tokens. Those token counts imply about 601.34 neurons at the listed rates. Matching dashboard filters, time ranges and reset boundaries are unconfirmed. Treat them as separate snapshots. A six-token reply is only an assumption. Dashboard totals cannot establish attempted calls, timeout rate, remaining free allocation or a paid invoice.
+Historical cost scenarios describe particular request mixes. Compare point-in-time rolling estimates with provider records only after aligning scopes, filters and reset boundaries. Keep account readings private. The ledger includes active and unresolved reservations. It cannot establish invoice totals or remaining organization credit.
 
 Over 37 full days the guards correspond to $3.70 and $5.55 before credits, taxes and any external charges. Require a separate total budget, provider-side controls where available and daily reconciliation. Leave paid overage and automatic funding off. Alert at 75% and 90% of each effective ceiling and on the first unknown usage, quota rejection, abnormal queue age or missing line. Pause the affected route on unexplained burn. No alerts or provider billing controls are provisioned here.
 
@@ -286,7 +288,7 @@ For example, define the companion wrapper in the same Bash session after choosin
 
 ```bash
 kb_ai() {
-  sudo docker compose --env-file "${SETTINGS:?}" -p krikbuzzprod \
+  sudo docker compose --env-file "${SETTINGS:?}" -p "${PROJECT:?}" \
     -f compose.production.yaml -f compose.public.yaml -f compose.ai.yaml \
     --profile commentary --profile summary "$@"
 }
@@ -336,7 +338,7 @@ Inspect structured inference records for model, feature, latency, reservation, k
 
 ### Pause inference or end the review
 
-Use the original project, verified images and protected base settings. Where opt-in fields are separate, pass the second protected environment file to the AI wrapper **after** the base file. Keep the base wrapper independent. Check both with `config --quiet`. For a single generation failure, stop just the affected worker if necessary. For a full pause, including at the end of the authorized review on 31 January 2027, stop both workers and follow the rolling base-hub rollback above. Check readiness after **each** hub before replacing the next. Confirm chat is read-only, Ask is unavailable and new ledger reservations cease once in-flight calls drain. Verify the public score and replay continue for at least one minute. Securely retain the opt-in files outside the release for recovery. Require fresh authorization before resuming. No timed shutoff is installed.
+Use the original project, verified images and protected base settings. Where opt-in fields are separate, pass the second protected environment file to the AI wrapper **after** the base file. Keep the base wrapper independent. Check both with `config --quiet`. For a single generation failure, stop just the affected worker if necessary. For a full pause, including at the end of the authorized review on 31 January 2027 IST, stop both workers and follow the rolling base-hub rollback above. Check readiness after **each** hub before replacing the next. Confirm chat is read-only, Ask is unavailable and new ledger reservations cease once in-flight calls drain. Verify the public score and replay continue for at least one minute. Securely retain the opt-in files outside the release for recovery. Require fresh authorization before resuming. No timed shutoff is installed.
 
 - Check `kb ps`, `kb stats --no-stream`, `df -h` and `sudo docker system df`. Keep space for database growth, WAL, Redis append-only rewrites, a restore, old release images and logs. Monitor both free bytes and inodes. At 2.5 seconds per ball the history grows by about 34,560 deliveries daily. Measure actual database size with `SELECT pg_size_pretty(pg_database_size(current_database()));` and forecast from the daily change.
 - Review recent logs privately with `kb logs --since 10m --tail 100 simulator simulator-standby publisher api-a api-b caddy`. The local log driver rotates three 10 MB files per service. Look for delayed ticks, retry counts, pool timeouts, disconnected subscriptions, slow readers and publication lag. HTTP health measures only the responding process. Readiness includes PostgreSQL and Redis. A 503 during Redis loss is intentional.
@@ -365,8 +367,8 @@ Use a restricted directory outside the build context. Take a consistent logical 
 set -eo pipefail
 sudo -v
 umask 077
-install -d -m 700 "$HOME/.krikbuzz/backups"
-archive="$HOME/.krikbuzz/backups/$(date -u +%Y%m%dT%H%M%SZ).dump.gpg"
+install -d -m 700 "${STATE_DIR:?}/backups"
+archive="${STATE_DIR:?}/backups/$(date -u +%Y%m%dT%H%M%SZ).dump.gpg"
 kb exec -T postgres pg_dump -U postgres -Fc --no-owner --no-acl krikbuzz |
   gpg --encrypt --recipient "${BACKUP_RECIPIENT:?}" --output "$archive"
 (cd "$(dirname "$archive")" && sha256sum "$(basename "$archive")" > "$(basename "$archive").sha256")

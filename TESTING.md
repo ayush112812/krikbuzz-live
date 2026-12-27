@@ -1,8 +1,72 @@
 # Verification
 
+## Public release on 27 December 2026
+
+[Live match](https://krikbuzz.in) · [Local setup](README.md#run-locally) · [Replay design](ARCHITECTURE.md#joining-live-traffic)
+
+These results describe one release window. Both API instances and the Caddy/PWA image ran `32f958a`. The summary worker remained on `2bfdd20`. Both simulators, the publisher and commentary remained on `d2815ed`. PostgreSQL and Redis also stayed in place. Later documentation edits did not deliver new application images.
+
+### One external 50-client run
+
+The external Node observer used [the tracked harness](tests/production/observe.mjs) over HTTPS/WSS, with a separate host clock sampler. Its entry point is `observe(origin, readClock)`. The clock adapter requires operator access and is not part of a local test command. All 50 clients were ready at 25,595. The independent HTTP history included the final measured delivery, 25,761. The first row below is a subset of the second.
+
+| Measurement                             |  Observations | Median ms | p95 ms | p99 ms | Max ms |
+| --------------------------------------- | ------------: | --------: | -----: | -----: | -----: |
+| Steady live upper bounds, 25,596–25,752 | 7,850 / 7,850 |     40.95 |  50.33 |  55.45 |  79.72 |
+| All live upper bounds through 25,761    | 8,240 / 8,240 |     41.18 |  51.14 |  63.06 |  79.72 |
+| Gaps between persisted creation times   |           165 |     2,500 |  2,502 |  2,505 |  2,505 |
+| Reconnect to ready                      |            10 |    178.86 | 212.07 | 212.07 | 212.07 |
+
+A receipt starts at server creation time before commit and ends at the client message callback. The upper bound includes clock uncertainty. The observer bracketed host time with 105 samples, accounting for rounding and drift. It found no client errors, unexpected closes, missing, duplicate, inverted, mismatched, invalid, late or uncertain receipts. Both hubs were reachable. The exact socket split was unproven. This result covers one network path and workload.
+
+Ten clients disconnected at 25,752 for 15.175 seconds. Game 107 ended at 25,754. All ten replayed 25,753–25,758 in order before crossing back into live traffic. The other 40 remained connected. The 60/60 replay receipts bring the total to 8,300/8,300 and are excluded from live latency.
+
+**Deployment interruptions were measured separately.** A continuous guest reconciled all 43 deliveries after 25,519 through 25,562. Reconnect took 397 ms at A, 1,270 ms at B and 1,009 ms at Caddy. One attempt at B closed before readiness. No ball fell inside those interruptions. The maximum persisted gap was 2,503 ms. Seventeen minute samples spanning cutover showed all ten services healthy and no publication backlog.
+
+### Browser and offline checks
+
+- Fresh incognito Edge opened the guest app and verified the active worker and six cached assets. All five views worked at 360 and 1,366 pixels. Account focus returned after dismissal. The feed froze on scroll, resumed at the top and caught up after explicit pause. A sixth delivery displayed `2.6` with `3.0` overs complete. A no-ball showed `10.3` with the score still at `10.2` overs. The exact `0.6` / `1.0` case, first-wide lock, duplicate picks and settlement are covered by local tests.
+- A fresh persistent profile saved game 108 at 25,906 with 184/8 and 38/1 chasing 185. Both full cards, stale time and disabled writes survived closing the tab, reopening offline, reload and a browser restart. After 33.132 seconds, received frames and applied state matched HTTP history for all 13 missed deliveries through 25,919, then live 25,920 at 62/1. Twelve were legal. No queued writes. The initial verifier expected zero economy before any legal ball. Correcting that expectation to the UI's em dash made the check match the undefined rate.
+- An existing profile with the `1103566` shell initially reopened the old bundle after immediate shutdown. Closing controlled tabs and leaving the browser running briefly let the update activate. The saved card and unrelated storage survived. After another offline restart the upgraded app applied 200/200 missed deliveries from 25,589 through 25,788 and continued at 25,789. See [upgrade guidance](OPERATIONS.md#offline-shell-updates).
+- The public guest could edit a typed Ask draft with recognition disabled. No public account, chat, pick, admin tick or paid Ask was submitted in this check. Real speech, a physical Android device and fresh provider validation of the repaired Ask path remain unverified.
+
+### Generated content
+
+All 362 settled lines for 25,559–25,920 matched the recorded delivery and allowed grounded wording. This includes ten illegal deliveries and 15 wickets. A current ball can still be processing at observation time. The performance run's 157 matching commentary events overlap this range.
+
+Game 106 innings two ended at 25,528 with a failed recap after three invalid outcomes. The final score remained available. The unchanged worker then produced three distinct supported highlights for **each** of the next three innings, ending at 25,653, 25,754 and 25,876. Reconstructing the innings from 125, 101 and 122 deliveries verified the facts and source ranges. The summaries and highlights survived refresh. These observations do not establish a long-term failure rate.
+
+Normal worker activity continued. The release checks initiated zero additional paid inference. Historical provider trials and cost projections below belong to their original workloads.
+
+## Local release checks on 27 December 2026
+
+| Revision and environment                      | Command or workload                                                    | Result                                                                                                                                |
+| --------------------------------------------- | ---------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
+| `32f958a`, isolated Linux image, Node 24.24.0 | `npm test`                                                             | 369 passed, comprising the same 365 unit and four contract cases below                                                                |
+| `32f958a`, Windows and Edge                   | `npm.cmd run test:ask`, `test:e2e`, `test:pwa` separately              | 181 focused Ask, 76 browser, 12 built PWA. Controlled model and simulated recognition                                                 |
+| `544f6b1`, Windows, PostgreSQL and Redis      | `npm.cmd run test:integration` and `npm.cmd run test:mixed` separately | 164 integration passes after a timeout. Mixed maxima were 448.31 ms live, 2,517 ms persisted and 2,924.73 ms between acknowledgements |
+
+Focused and repeated suites overlap. Do not sum these counts. The sections below preserve the original failures, commands and workloads. Earlier release and provider observations are historical. Each limitation applies to the run where it appears.
+
+### Local payload sample
+
+On 27 December 2026, a keyless Linux run of `32f958a` used Node 24.24.0 with synthetic data in an isolated Docker network namespace. With `npm run dev` running, read `demo.latestSeq` from `GET /api/matches` and open one `/ws?matchId=demo&since=<latestSeq>` connection. For the next 12 consecutive live text frames of type `ball`, measure `Buffer.byteLength(data, 'utf8')` before parsing or reserializing. Compare their `createdAt` values with the HTTP history for the same sequences.
+
+The sample totalled 19,166 bytes, mean 1,597.17, range 1,564–1,622. Eleven intervals spanned 27,500 ms. This is a small application-payload sample without frame or transport overhead. An initial temporary sampler omitted its HTTP path variable. The completed run includes the independent time comparison. See [capacity assumptions](ARCHITECTURE.md#what-changes-at-100000-fans).
+
+### Rehearsing the evaluator setup
+
+Use the [quick start](README.md#run-locally) and [role checks](README.md#test-access) on fresh storage. Run `npm run db:migrate` twice before seeding, as in [CI](.github/workflows/checks.yml). Check advancement and `node scripts/check-live.mjs http://127.0.0.1:3000`. Build with `npm run build` before starting `dev`. Run `npx vite preview client --port 4173` in another terminal and check the built shell and proxied health.
+
+A local Windows workstation hosted the isolated Linux containers with Node 24.24.0, npm 11.21.3, PostgreSQL 17.9 and Redis 7.4.8. The first isolated run returned 429 on an authenticated admin tick inside the one-second writer cooldown. This is distinct from a fan's 403. Check success between ticks. The local rehearsal used the Linux npm cache offline, a fresh tracked export, disposable PostgreSQL and Redis volumes and an isolated loopback namespace because the default workstation PostgreSQL port was occupied. No host ports, existing accounts, provider secrets or external services were used.
+
+With a timed admin request, guest, fan and admin simulation returned 401, 403 and 200. Signup, login, one pick, duplicate rejection, leaderboard and disabled-provider responses passed. The reconnect script matched history through 21 and continued at 22. Building during development rewrote the shared output. The watched API logged a restart and waited for graceful termination. Both Vite proxies then returned 500 for health with a refused API connection. The quick start now places shared-output builds, including optional admin creation, before server launch.
+
+The clean rerun on the same application revision used a second fresh database and the revised order. Offline `npm ci`, two migrations, seed, build, `npm run account:create -- admin` and `npm run dev` passed. Health and readiness returned 200. The demo advanced 3 → 5. Login, the 401/403/200 role checks, pick acceptance and duplicate rejection, standings, read-only chat and disabled Ask passed. The reconnect script saw live 20–21, matched replay through 23 and continued at 24. Both Vite proxies returned the exact health body. Preview served the six integrity-checked assets with worker version prefix `7211d1234be7c752`. The documentation check did not repeat the load trial or invoke a model.
+
 ## Voice input for Ask
 
-Local Windows verification used Node 24.24.0, Edge, disposable PostgreSQL and Redis services and a controlled Ask planner. Run the [local checks](#local-verification) with `PLAYWRIGHT_CHANNEL=msedge`. For focused coverage use `npm.cmd run test:e2e -- tests/e2e/voice.spec.ts` and `npm.cmd run test:ask`. Both browser recognition APIs are simulated. Microphone performance, language coverage and public availability remain unverified.
+Local Windows verification used Node 24.24.0, Edge, disposable PostgreSQL and Redis services and a controlled Ask planner. Run the [local checks](#local-verification) with `PLAYWRIGHT_CHANNEL=msedge`. For focused coverage use `npm.cmd run test:e2e -- tests/e2e/voice.spec.ts` and `npm.cmd run test:ask`. Both browser recognition APIs are simulated. This local run did not assess real microphones, language coverage or public availability.
 
 - The first voice run passed 11/12. The simulated match stalled during the second timeout case, disabling voice. Advancing play between timers and narrowing the double-tap target to an HTML button fixed the test and a type error. All 12 passed. At widths including 320 pixels, the score advanced from delivery 4 to 7 during dictation. Both recognition doubles sent zero requests before review and exactly one edited question on submission. The answer matched the scorecard at 7. Tests also covered refusal, typing, cancellation, denial, unavailable devices, stale results, disconnect and rollover.
 - Formatting, lint, type checking and build passed, along with 181 focused Ask, 365 unit, four contract, 76 development browser and 12 production PWA tests. After hardening the fixture, 19 Ask and voice browser cases and all 12 PWA cases passed again. Vite logged WebSocket resets in both browser suites. The delivery path was unchanged, so the two-hub measurements below remain earlier evidence. The production test inspected saved data and request counts with a synthetic voice draft. Isolated HTTPS checks using the pinned Caddy image returned 200 for the home page, match and worker with no microphone policy blocking the app.
@@ -155,7 +219,7 @@ The first local Compose startup returned a failure despite eight healthy contain
 
 The Caddy probe measured 2,500/2,500 live receipts over 39–88, split 25 clients per hub. On the shared Docker clock, stored time to receipt was 29/82/195/198 ms at p50/p95/p99/max. The longest persisted interval through 96 was 2,507 ms. Ten reconnects replayed 60 receipts in at most 102.53 ms per client. Another 340 live receipts peaked at 38 ms. There were no missing, duplicate, inverted, mismatched or over-budget deliveries. Separate fault drills deliberately stopped both simulators (17,162 ms gap) and restarted the stack (36,854 ms late at 36). The restore resumed beyond 97.
 
-Public verification remains open. In a normal phone browser on the approved HTTPS release, wait for **Available offline** in the chase, record both cards and sequence, close the tab, use airplane mode and reopen the root. Compare both innings, verify the timestamp survives reload and reconnect after an over. Check ordered recovery and the current game against public history.
+The later public browser checks are above. A physical phone check remains open. In a normal phone browser on the approved HTTPS release, wait for **Available offline** in the chase, record both cards and sequence, close the tab, use airplane mode and reopen the root. Compare both innings, verify the timestamp survives reload and reconnect after an over. Check ordered recovery and the current game against public history.
 
 ## Groq incident and local repair
 
@@ -229,7 +293,7 @@ The host's 229 release files matched the approved archive. The encrypted seed ch
 | M7        | Fresh Edge 159 contexts at 390 × 844 and 1440 × 900 displayed live updates on Live, Scorecard, Predict, Chat and Ask. No horizontal overflow, page errors or HTTP errors in these runs. Both rejoined from 53 through 55. Separate browser-only checks held or aborted a local read for loading and retry, and withheld frames in one tab for Live → Delayed → Live. The failed recap label was visible.                                     |
 | G2        | **Failed, 0/2.** Three invalid results exhausted the first job. The second returned one invalid result then a configuration error. No highlights or generated narrative were accepted.                                                                                                                                                                                                                                                       |
 
-Two synthetic accounts, four Ask submissions and seven chat attempts were used. The final 20B failure at 17:31:36 UTC set an infinite model cooldown. No later 20B reservation was observed. The ledger does not preserve the provider response body or exact cause. No retry override, cooldown removal, provider switch or validator change was made. This leaves moderation and recaps blocked pending diagnosis and authorized recovery.
+Two synthetic accounts, four Ask submissions and seven chat attempts were used. The final 20B failure at 17:31:36 UTC set an infinite model cooldown. No later 20B reservation was observed. The ledger does not preserve the provider response body or exact cause. No retry override, cooldown removal, provider switch or validator change was made. This blocked moderation and recaps at launch. The 27 December observations above describe the later deployment.
 
 ### Delivery and replay on the public origin
 
@@ -265,7 +329,7 @@ At the checkpoint all 301 reservations were finished. There were zero pending or
 - At 34,560 balls/day the 288-ball sample implies 6,511 neurons/day and 7.18 US cents/day before credits. With 10% additional attempts, that becomes 7,162 neurons and 7.90 cents, above the previous 6,729-neuron projection but below the 10,000 free allocation and 10-cent guard if other usage permits. At that rate, modeled application usage fits the free allowance. No paid upgrade was enabled.
 - For comparison, 132 paid questions/day at the measured mean would cost 3.79 cents/day, about $1.37 over 36.05 days. This scenario assumes 20B remains paused. No such fan traffic has been measured. With no questions and 20B still blocked, only Granite would make new calls.
 - A hypothetical restored workload of 132 questions, 263 reviews and 290 recap attempts/day would cost Groq about 9.09 cents/day or 9.99 cents with 10% more attempts. The earlier allowance estimate was 10.72 cents. The recap proxy uses four **invalid** responses with known usage. It cannot establish the cost of a successful recap. Repeating five attempts every 247 deliveries would require about 700 recap attempts/day, above the 400/day cap. Recovery capacity is unproven.
-- From first play through 31 January 2027 IST, about 36.05 days, the 10% scenarios imply $2.85 Cloudflare gross before allowances and $3.60 Groq for the hypothetical restored mix. The latter implies about $3.10 in a full 31-day month, below the owner-reported $5 monthly limit and the 15-cent rolling guard at this mix. Existing account use, traffic, failures and quotas can change that outcome. No billing dashboard was checked.
+- From first play through 31 January 2027 IST, about 36.05 days, the 10% scenarios imply $2.85 Cloudflare gross before allowances and $3.60 Groq for the hypothetical restored mix. The latter implies about $3.10 in a full 31-day month at this historical mix. Existing account use, traffic, failures and quotas can change that outcome. No billing dashboard was checked.
 
 ### Live recovery check
 
@@ -390,11 +454,7 @@ There were 120 validated lines and 120 publications. No commentary was missing. 
 
 Fifty clients received 6,000/6,000 live scores. Missing, duplicate, invalid, out-of-order and at-least-one-second receipts were all zero. The maximum persisted interval was 2,521 ms. Ten clients recovered 60 deliveries in at most 46.32 ms using older cursors. Writer and socket errors were both zero. Commentary sometimes arrived after the next ball. Score delivery has a separate latency requirement.
 
-| Owner dashboard reading | Neurons | Input tokens | Output tokens |
-| ----------------------- | ------: | -----------: | ------------: |
-| Before                  |    1.75 |          740 |            60 |
-| After                   |   22.99 |  about 9,780 |           780 |
-| Change                  |   21.24 |  about 9,040 |           720 |
+Across the 120-call historical test, measured usage increased by 21.24 neurons, about 9,040 input tokens and 720 output tokens. This delta describes that workload only.
 
 The application estimated 21.134706 neurons. The dashboard increased by 0.105294 more, about 0.50% above the estimate. The cause is unknown. Use the higher **21.24 / 120 = 0.177 neurons per attempt**. At 2,500 ms per delivery, 34,560 attempts use 6,117.12 neurons per day. With 10% additional attempts, 38,016 use 6,728.832 and leave 3,271.168 of 10,000 before any other account traffic. This assumes the same mix of prompts and replies. Five minutes cannot establish full-game usage, production performance or sustained availability.
 
@@ -419,7 +479,7 @@ For sensitivity only, scaling the published neuron formula by the observed ratio
 
 ### Local route and fault checks
 
-The private release candidate `d2815ed3897bf4902c65f4adfe9e94be05d137af` passed hosted Actions run 51948404724. A Git tar export with `tar.umask=0022` contained 229 tracked files and 1,884,160 bytes. SHA-256 was `4134d6bcac82e0750c6409c08b1f8149e7a0a465bc94fe7d268980c639f5b82c`. The embedded revision, every file name, mode and Git blob ID matched. The release includes eight SQL migrations through 0007. Later local report decoding and test changes are outside this archive.
+The historical release candidate `d2815ed3897bf4902c65f4adfe9e94be05d137af` passed its hosted workflow. A Git tar export with `tar.umask=0022` contained 229 tracked files and 1,884,160 bytes. SHA-256 was `4134d6bcac82e0750c6409c08b1f8149e7a0a465bc94fe7d268980c639f5b82c`. The embedded revision, every file name, mode and Git blob ID matched. The release includes eight SQL migrations through 0007. Later local report decoding and test changes are outside this archive.
 
 On 26 December 2026, `node tests/production/ai.mjs` ran from the extracted archive on Docker Desktop with an internal mock provider. It verified all four routes, two hubs, a five-message burst, moderation, grounded questions and a completed recap. The initial 124 deliveries stayed outside commentary activation. Seven later lines were ready at the sample. During the mock outage, chat failed closed and persisted intervals were 2,501 / 2,496 / 2,500 ms. The affected line recovered and scoring continued after the workers stopped. This rehearsal measured local behavior only.
 
@@ -427,7 +487,7 @@ Local validation also resolved the base public definition and its AI overlay wit
 
 In an earlier rehearsal the mock production overlay recorded exactly the four expected feature/provider/model combinations among successful requests. The first 124 deliveries remained outside the live commentary activation boundary. The summary completed and 11 new lines were ready at the sample. Five successive messages across both hubs succeeded, the sixth returned 429, abuse returned 422 and both Ask requests returned answers. With the fixture provider stopped, chat returned 503 and persisted no new message. Four persisted intervals were 2,498 / 2,498 / 2,501 / 2,499 ms. The first affected ball recovered after the provider returned. Stopping both generation workers preserved scoring.
 
-The base overlay passed Caddy validation and three one-hop 308 checks using loopback, a private CA and the names `localhost` and `www.localhost`. The path and repeated, percent-encoded query parameters survived. The resolved public overlay published only Caddy 80 and 443. Local TLS checks establish routing and certificate trust under this CA. For DNS findings see [host inspection](OPERATIONS.md#read-only-host-inspection-on-26-december-2026). Public issuance, inbound access and deployed latency remain unverified.
+The base overlay passed Caddy validation and three one-hop 308 checks using loopback, a private CA and the names `localhost` and `www.localhost`. The path and repeated, percent-encoded query parameters survived. The resolved public overlay published only Caddy 80 and 443. Local TLS checks establish routing and certificate trust under this CA. See [provisioning checks](OPERATIONS.md#before-provisioning). This loopback run did not test public issuance, inbound access or deployed latency.
 
 With AI disabled the proxy probe observed 25 clients on each hub. All 2,500 live deliveries arrived, with zero missing, duplicate, inverted, mismatched or over-budget receipts. Generation-to-client p50/p95/p99/max was 28/43/49/56 ms, with a maximum persisted interval of 2,513 ms. Ten rejoins replayed 60 deliveries and caught up in at most 167.15 ms. The other 340 live receipts during recovery also matched. Mobile Edge rejoined after one hub stopped. Redis recovered a two-item backlog in 1,859 ms. With one simulator stopped, intervals were 2,620/2,505/2,501 ms. Deliberately stopping both left a 16,447 ms gap. A full restart also missed a deadline by 30,165 ms. A separate restored database resumed from 97 through 99. Schedule downtime around full stops.
 
